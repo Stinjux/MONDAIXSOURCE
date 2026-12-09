@@ -34,6 +34,9 @@ model Product {
   firstSource      String
   /// Compte dans l'objectif hebdomadaire (uniquement les nouveaux ASIN du pipeline LEADS).
   countsTowardGoal Boolean  @default(false)
+  /// Source du lead : KEEPA si l'ASIN avait d'abord été trouvé par Keepa Product Finder (fixé à la création) ;
+  /// vide = MANUAL (tous les leads d'avant le module Keepa)
+  leadOrigin       String?
   /// Lundi (AAAA-MM-JJ, fuseau America/Toronto) de la semaine de découverte. Figé à la création.
   goalWeek         String?
 
@@ -493,4 +496,132 @@ model KeepaSnapshot {
 
   @@index([productId, capturedAt])
   @@index([capturedAt])
+}
+
+/// Keepa Product Finder : un ASIN trouvé automatiquement. Source du lead : toujours KEEPA.
+/// Jamais supprimé : un lead écarté passe à REJECTED. Les valeurs Keepa sont la dernière analyse (cache) ;
+/// fournisseur, prix, ventes vérifiées et correspondance sont saisis à la main (journalisés dans ChangeLog).
+model FinderCandidate {
+  id             String   @id @default(cuid())
+  /// Unique : protège contre les doublons, même avec deux recherches simultanées ou un redémarrage
+  asin           String   @unique
+  leadOrigin     String   @default("KEEPA")
+  foundAt        DateTime @default(now())
+  /// Lundi (AAAA-MM-JJ, America/Toronto) de la semaine de détection
+  foundWeek      String
+  runId          String?
+  /// Catégorie de recherche qui l'a trouvé (nom et identifiant Keepa)
+  searchCategory String?
+  /// Passe de recherche (0 = la plus prioritaire)
+  pass           Int      @default(0)
+  /// NEW_LEAD | TO_SOURCE | TO_VERIFY | QUALIFIED | REJECTED
+  status         String   @default("NEW_LEAD")
+  statusReasons  Json?
+  statusAt       DateTime @default(now())
+  /// Écarté à la main (reste REJECTED quoi qu'il arrive)
+  manualReject   Boolean  @default(false)
+
+  // --- Keepa (dernière analyse) ---
+  enrichedAt      DateTime?
+  title           String?
+  brand           String?
+  categoryName    String?
+  rootCategory    String?
+  upc             String?
+  ean             String?
+  model           String?
+  size            String?
+  color           String?
+  packageQty      Int?
+  buyBox          Float?
+  buyBoxAvg90     Float?
+  /// Buy Box la plus basse / la plus haute sur la période d'historique (stabilité du prix)
+  buyBoxMin       Float?
+  buyBoxMax       Float?
+  amazonSelling   Boolean   @default(false)
+  amazonBuyBoxPct Float?
+  newOffers       Int?
+  fbaOffers       Int?
+  fbmOffers       Int?
+  salesRank       Int?
+  salesRankAvg90  Int?
+  /// « X achetés le mois dernier » publié par Amazon (null si non publié)
+  monthlySold     Int?
+  rating          Float?
+  reviews         Int?
+  fbaFee          Float?
+  referralPct     Float?
+
+  // --- Saisi à la main (Buy Keepa Decision) ---
+  supplierName  String?
+  supplierUrl   String?
+  supplierPrice Float?
+  /// Frais Amazon totaux vérifiés à la main (si Keepa ne les donne pas)
+  verifiedFees  Float?
+  /// Ventes / mois vérifiées à la main (si Amazon ne publie pas le chiffre)
+  verifiedSales Int?
+  matchVerified Boolean   @default(false)
+  /// Correspondance vérifiée point par point : upc, model, size, qty, variant
+  matchChecks   Json?
+  notes         String?
+  updatedBy     String?
+  lastCheckedAt DateTime?
+
+  // --- Onglet KEEPA SOURCING de MondaixSource ---
+  sheetRow      Int?
+  sheetSyncedAt DateTime?
+  /// Statut écrit en dernier dans la Sheet
+  sheetStatus   String?
+
+  updatedAt DateTime @updatedAt
+
+  @@index([foundWeek])
+  @@index([status])
+}
+
+/// Keepa Product Finder : une recherche (automatique ou manuelle), reprenable après interruption.
+model FinderRun {
+  id         String    @id @default(cuid())
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  /// AUTO | MANUAL
+  trigger    String
+  actor      String?
+  /// RUNNING | SUCCESS | FAILED | STOPPED
+  status     String    @default("RUNNING")
+  /// Semaine visée (lundi AAAA-MM-JJ, America/Toronto)
+  week       String
+  /// Avancement : passe, catégorie, page, ASIN à enrichir
+  cursor     Json?
+  tokensUsed Int       @default(0)
+  queries    Int       @default(0)
+  found      Int       @default(0)
+  duplicates Int       @default(0)
+  newLeads   Int       @default(0)
+  enriched   Int       @default(0)
+  qualified  Int       @default(0)
+  rejected   Int       @default(0)
+  /// Réglages utilisés (copie, pour l'historique)
+  settings   Json?
+  message    String?
+  updatedAt  DateTime  @updatedAt
+
+  @@index([startedAt])
+}
+
+/// Keepa Product Finder : journal des événements (doublons, changements de statut, écritures Sheet).
+/// Jamais modifié ni supprimé.
+model FinderEvent {
+  id     String   @id @default(cuid())
+  at     DateTime @default(now())
+  runId  String?
+  asin   String?
+  /// DUPLICATE | FOUND | STATUS | SHEET | ERROR | SETTINGS
+  kind   String
+  detail Json?
+  actor  String?
+
+  @@index([runId])
+  @@index([asin])
+  @@index([at])
 }

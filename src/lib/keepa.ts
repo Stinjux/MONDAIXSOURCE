@@ -157,7 +157,7 @@ const STATUS_TEXT: Record<number, string> = {
   503: "plus de jetons Keepa pour l'instant",
 };
 
-async function call(path: string, fetchImpl: typeof fetch): Promise<Record<string, unknown>> {
+export async function keepaCall(path: string, fetchImpl: typeof fetch = fetch): Promise<Record<string, unknown>> {
   const key = keepaKey();
   if (!key) throw new KeepaError("KEEPA_API_KEY n'est pas configurée sur ce service Railway", 0);
   const res = await fetchImpl(`${BASE}${path}${path.includes("?") ? "&" : "?"}key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(60_000) });
@@ -176,7 +176,7 @@ async function call(path: string, fetchImpl: typeof fetch): Promise<Record<strin
 
 /** Jetons disponibles (vérification gratuite chez Keepa). */
 export async function keepaTokenStatus(fetchImpl: typeof fetch = fetch): Promise<KeepaTokens> {
-  const t = parseTokens(await call("/token", fetchImpl));
+  const t = parseTokens(await keepaCall("/token", fetchImpl));
   if (!t) throw new KeepaError("Keepa : réponse inattendue", 0);
   return t;
 }
@@ -185,5 +185,5 @@ export async function keepaTokenStatus(fetchImpl: typeof fetch = fetch): Promise
 export async function keepaProducts(asins: string[], fetchImpl: typeof fetch = fetch) {
   if (!asins.length || asins.length > KEEPA_MAX_ASINS) throw new Error(`De 1 à ${KEEPA_MAX_ASINS} ASIN par requête`);
   const q = `/product?domain=${KEEPA_DOMAIN_CA}&asin=${asins.map(encodeURIComponent).join(",")}&stats=180&buybox=1&history=0`;
-  return parseKeepaResponse(await call(q, fetchImpl));
+  return parseKeepaResponse(await keepaCall(q, fetchImpl));
 }

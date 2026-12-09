@@ -135,6 +135,19 @@ Recherche par nom ou ASIN. Actions : **Remettre en revue** (un rejeté redevient
 
 Pour que les rejetés puissent revenir, Keepa les analyse **une fois par semaine**, après les leads actifs et avec les jetons restants (les actifs restent analysés chaque jour en priorité ; le journal Keepa les montre « Rejeté · chaque semaine »).
 
+### Keepa Product Finder (`/keepa-finder`, section du même nom)
+
+Trouve de nouveaux leads Amazon.ca avec la recherche **Product Finder** de Keepa (même clé `KEEPA_API_KEY`, aucun abonnement de plus). Quatre écrans : **Tableau de bord** (leads de la semaine / objectif, qualifiés, doublons exclus, jetons utilisés, prochaine recherche, bouton « Lancer une recherche », automatisation on/off, comparatif **Manuel / Keepa**), **Buy Keepa Decision**, **Historique**, **Paramètres**.
+
+- **Paramètres** enregistrés en base (effet immédiat, sans redéploiement) : objectif 100 leads / semaine, plafond 150 réservé aux produits de **2 à 10 vendeurs** (cherchés en premier), calendrier (lundi 9 h, heure de Montréal), budget de jetons par recherche, catégories (chacune activable, avec ses propres limites), fournisseurs, marques et catégories exclues.
+- **Filtres Keepa natifs** (appliqués par Keepa, sans coût d'analyse) : prix Buy Box, vendeurs neufs / FBA / FBM, ventes du mois publiées par Amazon, Sales Rank actuel et moyen, note, avis, Amazon absent, catégories. **Critères calculés** par l'app après analyse : frais, profit, ROI, écart fournisseur / Amazon (`(prix Amazon − prix fournisseur) / prix Amazon`), variation et stabilité de la Buy Box, marques exclues.
+- **Catégories** : identifiants réels lus chez Keepa (catégories racines d'Amazon.ca) à la première recherche, puis enregistrés ; jamais devinés.
+- **Moteur** (`src/lib/finderSync.ts`) : requête → ASIN → **doublons écartés avant toute analyse** (leads de l'app, leads Keepa déjà trouvés, tous les onglets du fichier MondaixSource ; chaque doublon est journalisé) → analyse Keepa des seuls nouveaux → statut → onglet **KEEPA SOURCING**. Avance toutes les 15 minutes selon les jetons, reprend après une interruption, un seul passage à la fois. Tant qu'une recherche est en cours, elle passe **avant** la mise à jour quotidienne des leads.
+- **Statuts** : NEW LEAD (pas encore analysé), TO SOURCE (prix fournisseur à trouver, avec le prix max), TO VERIFY (correspondance, frais ou ventes à vérifier), QUALIFIED (prix fournisseur, correspondance exacte et frais vérifiés, tous les critères respectés), REJECTED (critère non respecté ou écarté à la main), DUPLICATE (historique). L'objectif ne relâche jamais les critères. Ventes non publiées : gardé via le Sales Rank, jamais QUALIFIED sans ventes vérifiées.
+- **Buy Keepa Decision** (critères du Finder, séparés de Buy Decisions) : données Keepa, UPC / modèle / format / quantité, liens de recherche chez chaque fournisseur (UPC → modèle → titre), saisie du prix et du lien, correspondance cochée point par point, ventes et frais vérifiés, calcul en direct. Semi-automatique : l'app ne lit pas les sites des fournisseurs.
+- **Sheet** : onglet **KEEPA SOURCING** ajouté au fichier MondaixSource (`LEADS_SHEET_ID`), jamais un autre fichier. Lignes ajoutées sous les autres ; sur ses propres lignes, l'app ne met à jour que **Statut** et **Dernière vérification**. Le compte de service doit avoir le rôle **Éditeur** sur le fichier.
+- **Source du lead** : `KEEPA` pour tout lead trouvé par le Finder, permanent. Un lead copié ensuite dans LEADS garde `Product.leadOrigin = KEEPA` (fixé à sa création) ; les anciens leads ne sont pas modifiés.
+
 ### Fraîcheur et reconfirmation
 
 Les données d'un lead (prix Amazon, frais, coût, stock) sont **à reconfirmer 30 jours après son dernier export** dans LEADS ou sa dernière reconfirmation : pastille verte (à jour), orange (7 derniers jours), rouge (à reconfirmer). Un lead périmé ne peut pas être mis au panier ni acheté : il se **reconfirme directement dans Buy Decisions** (vue Un par un, bouton « Reconfirmer » ; les valeurs modifiées dans « Détails » sont enregistrées comme vérifiées, les valeurs de la Sheet restent intactes). Les boutons « Reconfirmer » du Pipeline, de la liste, du panier et de la fiche lead y mènent. L'ancienne section « À reconfirmer » a été retirée du menu ; son adresse `/reconfirm` redirige vers Buy Decisions.
@@ -196,7 +209,7 @@ curl -X POST https://<app>.up.railway.app/api/sync -H "Authorization: Bearer $SY
 Une seule synchronisation s'exécute à la fois (verrou en base). Le bouton **Synchroniser les Sheets** du dashboard déclenche la même opération côté serveur ; aucun secret n'est envoyé au navigateur.
 
 ### 2 bis. Keepa (optionnel)
-Ajouter `KEEPA_API_KEY` aux variables du service web suffit : le site met les leads à jour tout seul toutes les 15 minutes. La clé ne s'écrit que dans Railway.
+Ajouter `KEEPA_API_KEY` aux variables du service web suffit : le site met les leads à jour tout seul toutes les 15 minutes. La clé ne s'écrit que dans Railway. Pour Keepa Product Finder : donner le rôle **Éditeur** sur le fichier MondaixSource à l'adresse `client_email` du compte de service (il n'avait que la lecture), puis activer l'automatisation dans `/keepa-finder`.
 
 ### 3. Rappel de la Weekly Review (optionnel)
 Troisième service cron avec `railway/reminder-cron.json` (`npm run reminder`, dimanche 12:45 UTC ≈ 8 h 45 au Québec). Définir `REMINDER_WEBHOOK_URL` (Slack, Discord ou ntfy) pour recevoir le message. `GET /api/reminder` (Bearer `SYNC_SECRET`) affiche le contenu sans l'envoyer.

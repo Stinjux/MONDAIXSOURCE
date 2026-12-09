@@ -36,6 +36,11 @@ déjà stockées.**
   plus récente sert aux calculs (après les valeurs vérifiées, avant la Sheet). `KEEPA_API_KEY` : Railway seulement.
 - `BuyVote` (achat confirmé à deux) : une ligne par décision, jamais modifiée ni supprimée ; la plus
   récente de chaque compte fait foi (`NONE` = décision retirée).
+- Keepa Product Finder : `FinderCandidate` jamais supprimé (un lead écarté passe à REJECTED, ASIN unique) ;
+  `FinderEvent` jamais modifié ni supprimé ; `FinderRun` garde chaque recherche. `Product.leadOrigin` est fixé à la
+  création seulement (KEEPA si l'ASIN vient du Finder) : jamais réécrit sur les anciens leads. La Sheet n'est écrite
+  que dans l'onglet KEEPA SOURCING du fichier LEADS (ajout de lignes ; sur ses propres lignes, colonnes Statut et
+  Dernière vérification seulement). Aucun prix fournisseur, vente ou frais inventé ; aucun site fournisseur lu.
 - `SupplierOrder` (Sheet COMMANDES) : jamais modifié ni supprimé ; une ligne retirée ou corrigée dans la
   Sheet passe à `present = false` et la version corrigée est ajoutée. `taxRate` (TPS + TVQ) est figé à l'import.
 

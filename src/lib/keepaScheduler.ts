@@ -1,7 +1,10 @@
 // Mise à jour Keepa lancée par le site lui-même : toutes les 15 minutes, tant que KEEPA_API_KEY existe.
 // Aucun service Railway supplémentaire n'est nécessaire. Le verrou en base empêche deux passages
 // simultanés (plusieurs instances, ou la tâche planifiée facultative keepa:cron en plus).
+// Keepa Product Finder passe en premier : tant qu'une recherche est en cours, les jetons lui sont
+// réservés et la mise à jour quotidienne des leads attend.
 import { runKeepa } from "./keepaSync";
+import { activeFinderRun, stepFinder } from "./finderSync";
 
 const g = globalThis as unknown as { __mondaixKeepaTimer?: ReturnType<typeof setInterval> };
 
@@ -10,6 +13,14 @@ export function startKeepaScheduler() {
   const minutes = Math.max(1, Number(process.env.KEEPA_INTERVAL_MINUTES) || 15);
   const tick = async () => {
     if (!process.env.KEEPA_API_KEY?.trim()) return;
+    try {
+      const f = await stepFinder();
+      if (f.status !== "IDLE" && f.status !== "SKIPPED") console.log(`[finder] ${f.status}${f.message ? ` · ${f.message}` : ""}`);
+      if (f.status === "SKIPPED" && /déjà en cours/.test(f.message ?? "")) return;
+      if (await activeFinderRun()) return;
+    } catch (e) {
+      console.error("[finder] passage impossible :", e instanceof Error ? e.message : e);
+    }
     try {
       const r = await runKeepa({ trigger: "AUTO" });
       if (r.status !== "SKIPPED") console.log(`[keepa] ${r.status} : ${r.updated} lead(s) mis à jour, ${r.tokensLeft ?? "?"} jeton(s) restant(s)${r.message ? ` · ${r.message}` : ""}`);

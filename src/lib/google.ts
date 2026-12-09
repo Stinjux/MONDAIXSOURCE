@@ -45,7 +45,7 @@ export function pickOrdersTab(tabs: string[]): string | null {
   return tabs.find((t) => /command|order|achat/i.test(looseName(t))) ?? null;
 }
 
-function credentials() {
+export function credentials() {
   const encoded = process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64?.trim();
   if (!encoded) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 manquant dans les variables Railway");
   let json: { client_email?: string; private_key?: string };
@@ -59,7 +59,7 @@ function credentials() {
   return { ...json, private_key: json.private_key.replace(/\\n/g, "\n") };
 }
 
-const quoteTab = (title: string) => `'${title.replace(/'/g, "''")}'`;
+export const quoteTab = (title: string) => `'${title.replace(/'/g, "''")}'`;
 const looseName = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
 
 /**
