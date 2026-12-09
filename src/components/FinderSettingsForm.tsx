@@ -2,8 +2,8 @@
 // Paramètres de Keepa Product Finder : enregistrés en base, modifiables sans redéploiement.
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Save, Trash2 } from "lucide-react";
-import { saveFinderSettingsAction } from "@/app/(app)/keepa-finder/actions";
+import { Plus, RefreshCw, Save, Search, Trash2 } from "lucide-react";
+import { findAmazonCategories, reloadAmazonCategories, saveFinderSettingsAction } from "@/app/(app)/keepa-finder/actions";
 import { WEEKDAYS, type FinderCategory, type FinderSettings, type FinderSupplier } from "@/lib/finderSettings";
 import { Card, cn } from "./ui";
 
@@ -34,7 +34,9 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 
-export function FinderSettingsForm({ initial }: { initial: FinderSettings }) {
+type AmazonCategory = { catId: number; name: string; parent: number; root: boolean };
+
+export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, keepaConfigured }: { initial: FinderSettings; amazonCategories: AmazonCategory[]; categoriesAt: string | null; keepaConfigured: boolean }) {
   const router = useRouter();
   const [s, setS] = useState<FinderSettings>(initial);
   const [pending, start] = useTransition();
@@ -158,15 +160,7 @@ export function FinderSettingsForm({ initial }: { initial: FinderSettings }) {
       <Card
         title="Catégories"
         padded={false}
-        action={
-          <button
-            type="button"
-            className="btn-ghost px-2.5 py-1 text-xs"
-            onClick={() => set("categories", [...s.categories, { id: newId("cat"), name: "Nouvelle catégorie", match: "", keepaId: null, root: true, enabled: false, salesRankMax: null, priceMin: null, priceMax: null, sellersMin: null, sellersMax: null, monthlySalesMin: null }])}
-          >
-            <Plus size={13} /> Ajouter
-          </button>
-        }
+        action={<CategoryPicker roots={amazonCategories} at={categoriesAt} configured={keepaConfigured} taken={s.categories} onAdd={(c) => set("categories", [...s.categories, c])} />}
       >
         <div className="overflow-x-auto">
           <table className="table-base">
@@ -196,7 +190,7 @@ export function FinderSettingsForm({ initial }: { initial: FinderSettings }) {
                     <input className="field w-40 py-1" value={c.name} onChange={(e) => setCat(i, { name: e.target.value })} />
                   </td>
                   <td>
-                    <input className="field w-52 py-1" value={c.match} onChange={(e) => setCat(i, { match: e.target.value })} placeholder="ex. Tools & Home Improvement" />
+                    <AmazonCategorySelect roots={amazonCategories} c={c} onChange={(patch) => setCat(i, patch)} />
                   </td>
                   <td>
                     <input className={cn("field w-32 py-1", c.keepaId == null && "border-warning")} type="number" value={c.keepaId ?? ""} placeholder="lu chez Keepa" onChange={(e) => setCat(i, { keepaId: e.target.value === "" ? null : Number(e.target.value) })} />
@@ -223,7 +217,7 @@ export function FinderSettingsForm({ initial }: { initial: FinderSettings }) {
           </table>
         </div>
         <p className="px-4 py-2 text-[11px] text-ink-3">
-          ID Keepa vide : il est lu chez Keepa (catégories racines d'Amazon.ca) au début de la prochaine recherche, d'après le nom Amazon.ca. Une sous-catégorie demande son identifiant (keepa.com → Categories). « général » = réglage général ci-dessus.
+          Choisissez la catégorie Amazon.ca dans le menu déroulant (liste lue chez Keepa) ; une sous-catégorie s'ajoute avec « Chercher ». ID Keepa vide : lu chez Keepa au début de la prochaine recherche, d'après le nom. « général » = réglage général ci-dessus.
         </p>
       </Card>
 
@@ -295,6 +289,122 @@ export function FinderSettingsForm({ initial }: { initial: FinderSettings }) {
         </button>
         {msg && <span className={cn("text-xs", msg.ok ? "text-good" : "text-critical")}>{msg.text}</span>}
       </div>
+    </div>
+  );
+}
+
+/** Catégorie Amazon.ca d'une ligne : menu déroulant des catégories racines (sinon saisie libre). */
+function AmazonCategorySelect({ roots, c, onChange }: { roots: AmazonCategory[]; c: FinderCategory; onChange: (patch: Partial<FinderCategory>) => void }) {
+  if (!c.root || !roots.length)
+    return <input className="field w-52 py-1" value={c.match} onChange={(e) => onChange({ match: e.target.value })} placeholder="ex. Tools & Home Improvement" />;
+  const known = roots.some((r) => r.catId === c.keepaId);
+  return (
+    <select
+      className={cn("field w-56 py-1", c.keepaId == null && "border-warning")}
+      value={known ? String(c.keepaId) : ""}
+      onChange={(e) => {
+        const r = roots.find((x) => String(x.catId) === e.target.value);
+        if (r) onChange({ keepaId: r.catId, match: r.name, root: true });
+      }}
+      aria-label={`Catégorie Amazon.ca de ${c.name}`}
+    >
+      <option value="" disabled>
+        {c.match ? `${c.match} (à confirmer)` : "— Choisir —"}
+      </option>
+      {roots.map((r) => (
+        <option key={r.catId} value={r.catId}>
+          {r.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Ajout d'une catégorie : menu déroulant des catégories d'Amazon.ca, ou recherche d'une sous-catégorie chez Keepa. */
+function CategoryPicker({ roots: initialRoots, at, configured, taken, onAdd }: { roots: AmazonCategory[]; at: string | null; configured: boolean; taken: FinderCategory[]; onAdd: (c: FinderCategory) => void }) {
+  const [roots, setRoots] = useState(initialRoots);
+  const [term, setTerm] = useState("");
+  const [results, setResults] = useState<AmazonCategory[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const used = new Set(taken.map((c) => c.keepaId).filter((x): x is number => x != null));
+  const add = (r: AmazonCategory) => {
+    onAdd({ id: newId("cat"), name: r.name, match: r.name, keepaId: r.catId, root: r.root, enabled: true, salesRankMax: null, priceMin: null, priceMax: null, sellersMin: null, sellersMax: null, monthlySalesMin: null });
+    setResults(null);
+    setTerm("");
+  };
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <select
+          className="field w-64 py-1 text-xs"
+          value=""
+          disabled={!roots.length}
+          onChange={(e) => {
+            const r = roots.find((x) => String(x.catId) === e.target.value);
+            if (r) add(r);
+          }}
+          aria-label="Ajouter une catégorie Amazon.ca"
+        >
+          <option value="">{roots.length ? "+ Ajouter une catégorie Amazon.ca…" : "Liste des catégories non chargée"}</option>
+          {roots.map((r) => (
+            <option key={r.catId} value={r.catId} disabled={used.has(r.catId)}>
+              {r.name}
+              {used.has(r.catId) ? " (déjà ajoutée)" : ""}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn-ghost px-2 py-1 text-xs"
+          disabled={pending || !configured}
+          title={at ? `Liste lue chez Keepa le ${new Date(at).toLocaleDateString("fr-CA")} · relire (1 jeton)` : "Lire la liste chez Keepa (1 jeton)"}
+          onClick={() =>
+            start(async () => {
+              const r = await reloadAmazonCategories();
+              if (r.ok) setRoots(r.roots);
+              setErr(r.ok ? null : r.error);
+            })
+          }
+        >
+          <RefreshCw size={12} className={cn(pending && "animate-spin")} />
+        </button>
+        <input className="field w-44 py-1 text-xs" placeholder="Sous-catégorie (ex. Wrenches)" value={term} onChange={(e) => setTerm(e.target.value)} aria-label="Chercher une sous-catégorie" />
+        <button
+          type="button"
+          className="btn-ghost px-2.5 py-1 text-xs"
+          disabled={pending || !configured || term.trim().length < 3}
+          title="Recherche chez Keepa (1 jeton)"
+          onClick={() =>
+            start(async () => {
+              const r = await findAmazonCategories(term);
+              setResults(r.ok ? r.results : null);
+              setErr(r.ok ? (r.results.length ? null : "Aucune catégorie trouvée") : r.error);
+            })
+          }
+        >
+          <Search size={12} /> Chercher
+        </button>
+      </div>
+      {err && <span className="text-[11px] text-critical">{err}</span>}
+      {results && results.length > 0 && (
+        <select
+          className="field w-80 py-1 text-xs"
+          value=""
+          onChange={(e) => {
+            const r = results.find((x) => String(x.catId) === e.target.value);
+            if (r) add(r);
+          }}
+          aria-label="Résultats de la recherche de catégories"
+        >
+          <option value="">{results.length} résultat(s) : choisir pour ajouter…</option>
+          {results.map((r) => (
+            <option key={r.catId} value={r.catId} disabled={used.has(r.catId)}>
+              {r.name} · {r.root ? "racine" : "sous-catégorie"} · {r.catId}
+            </option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }

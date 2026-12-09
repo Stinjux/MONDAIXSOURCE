@@ -192,3 +192,10 @@ test("Sheet : ASIN repérés dans les autres onglets (cellule seule ou lien Amaz
   const found = asinsInCells([["Nom", "ASIN"], ["Produit", "b0abcdefgh"], ["", "https://www.amazon.ca/dp/B0ZZZZZZZ1?th=1"], ["12345", "texte"]]);
   assert.deepEqual([...found].sort(), ["B0ABCDEFGH", "B0ZZZZZZZ1"]);
 });
+
+test("Catégories Keepa : lecture de la liste (menu déroulant)", async () => {
+  const { parseKeepaCategories } = await import("../src/lib/finder");
+  const list = parseKeepaCategories({ categories: { "2": { catId: 6948389011, name: "Automotive", parent: 0 }, "1": { catId: 3006902011, name: "Tools & Home Improvement", parent: 0 }, "3": { catId: 42, name: " Wrenches ", parent: 3006902011 }, "4": { name: "sans id" } } });
+  assert.deepEqual(list.map((c) => [c.name, c.root]), [["Automotive", true], ["Tools & Home Improvement", true], ["Wrenches", false]]);
+  assert.deepEqual(parseKeepaCategories(null), []);
+});

@@ -212,6 +212,21 @@ export function weeklyRoom(s: FinderSettings, priority: boolean, leadsThisWeek: 
 
 export const looseName = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/&/g, "and").replace(/[^a-z0-9]/gi, "").toLowerCase();
 
+export type KeepaCategory = { catId: number; name: string; parent: number; root: boolean };
+
+/** Catégories d'une réponse Keepa (/category ou /search?type=category), triées par nom. */
+export function parseKeepaCategories(json: unknown): KeepaCategory[] {
+  const j = (json && typeof json === "object" ? json : {}) as Record<string, unknown>;
+  const raw = j.categories && typeof j.categories === "object" ? Object.values(j.categories as Record<string, Record<string, unknown>>) : [];
+  return raw
+    .filter((c) => c && typeof c.catId === "number" && c.catId > 0 && typeof c.name === "string" && c.name.trim())
+    .map((c) => {
+      const parent = typeof c.parent === "number" ? c.parent : 0;
+      return { catId: c.catId as number, name: (c.name as string).trim(), parent, root: parent === 0 };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+}
+
 /** Associe les catégories sans identifiant aux catégories racines d'Amazon.ca renvoyées par Keepa.
  *  Une correspondance ambiguë ou absente laisse l'identifiant vide (à saisir dans les paramètres). */
 export function resolveCategoryIds(

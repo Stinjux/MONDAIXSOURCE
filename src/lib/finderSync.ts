@@ -20,8 +20,8 @@ import { localDateKey, weekKey } from "./dates";
 import { KEEPA_DOMAIN_CA, KEEPA_MAX_ASINS, KeepaError, keepaCall, keepaKey, keepaTokenStatus, parseTokens } from "./keepa";
 import {
   evaluateCandidate, FINDER_PASSES, FINDER_PER_PAGE, FINDER_PRODUCT_COST, FINDER_QUERY_COST, finderPlan, finderQueryPath, finderSelection,
-  finderSheetRow, lastSlot, parseFinderProduct, resolveCategoryIds, splitDuplicates, STATUS_LABELS, stepSeries, weeklyRoom,
-  type CandidateData, type DuplicatePlace, type FinderProduct, type FinderStatus,
+  finderSheetRow, lastSlot, parseFinderProduct, parseKeepaCategories, resolveCategoryIds, splitDuplicates, STATUS_LABELS, stepSeries, weeklyRoom,
+  type CandidateData, type DuplicatePlace, type FinderProduct, type FinderStatus, type KeepaCategory,
 } from "./finder";
 import { FINDER_SETTINGS_KEY, parseFinderSettings, type FinderSettings } from "./finderSettings";
 import { DEFAULT_TAX, type TaxConfig, type TaxMode } from "./profit";
@@ -75,6 +75,37 @@ async function acquireLock(db: Db): Promise<boolean> {
 }
 async function releaseLock(db: Db) {
   await db.$executeRaw`UPDATE "AppSetting" SET "updatedAt" = to_timestamp(0) WHERE "key" = ${LOCK_KEY}`;
+}
+
+// --- Liste des catégories Amazon.ca (pour le menu déroulant des paramètres) ---
+
+/** Catégories racines d'Amazon.ca lues chez Keepa, gardées en base (1 jeton par lecture). */
+export const CATEGORY_LIST_KEY = "finder.amazonCategories";
+
+async function saveCategoryList(db: Db, roots: KeepaCategory[], now: Date) {
+  const value = JSON.parse(JSON.stringify({ at: now.toISOString(), roots }));
+  await db.appSetting.upsert({ where: { key: CATEGORY_LIST_KEY }, create: { key: CATEGORY_LIST_KEY, value }, update: { value } });
+}
+
+export async function getCategoryList(db: Db = defaultDb): Promise<{ at: string; roots: KeepaCategory[] } | null> {
+  const row = await db.appSetting.findUnique({ where: { key: CATEGORY_LIST_KEY } });
+  const v = row?.value as { at?: string; roots?: unknown } | undefined;
+  return v?.at && Array.isArray(v.roots) ? { at: v.at, roots: parseKeepaCategories({ categories: Object.fromEntries((v.roots as KeepaCategory[]).map((c) => [c.catId, c])) }) } : null;
+}
+
+/** Relit chez Keepa la liste des catégories racines d'Amazon.ca (1 jeton). */
+export async function refreshCategoryList(db: Db = defaultDb, fetchImpl: typeof fetch = fetch, now = new Date()) {
+  const roots = parseKeepaCategories(await keepaCall(`/category?domain=${KEEPA_DOMAIN_CA}&category=0`, fetchImpl)).filter((c) => c.root);
+  if (!roots.length) throw new Error("Keepa n'a renvoyé aucune catégorie");
+  await saveCategoryList(db, roots, now);
+  return { at: now.toISOString(), roots };
+}
+
+/** Cherche des catégories (y compris des sous-catégories) d'Amazon.ca chez Keepa par mot-clé (1 jeton). */
+export async function searchKeepaCategories(term: string, fetchImpl: typeof fetch = fetch) {
+  const t = term.trim();
+  if (t.length < 3) throw new Error("Au moins 3 lettres");
+  return parseKeepaCategories(await keepaCall(`/search?domain=${KEEPA_DOMAIN_CA}&type=category&term=${encodeURIComponent(t.slice(0, 80))}`, fetchImpl)).slice(0, 50);
 }
 
 // --- Recherches ---
@@ -224,10 +255,8 @@ async function advance(db: Db, runId: string, settings: FinderSettings, tax: Tax
       const t = parseTokens(json);
       if (t) tokens = t.tokensLeft;
       used += t?.tokensConsumed ?? 1;
-      const cats = json.categories && typeof json.categories === "object" ? Object.values(json.categories as Record<string, Record<string, unknown>>) : [];
-      const roots = cats
-        .filter((c) => typeof c.catId === "number" && typeof c.name === "string" && (c.parent === 0 || c.parent == null))
-        .map((c) => ({ catId: c.catId as number, name: c.name as string }));
+      const roots = parseKeepaCategories(json).filter((c) => c.root);
+      if (roots.length) await saveCategoryList(db, roots, now);
       const r = resolveCategoryIds(snapshot.categories, roots);
       snapshot = { ...snapshot, categories: r.categories };
       if (r.resolved.length) {

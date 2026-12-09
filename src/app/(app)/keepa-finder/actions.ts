@@ -107,3 +107,28 @@ export async function updateFinderCandidate(id: string, input: FinderPatchInput)
     return fail(e, "Enregistrement impossible");
   }
 }
+
+type CategoryOption = { catId: number; name: string; parent: number; root: boolean };
+
+/** Relit la liste des catégories d'Amazon.ca chez Keepa (1 jeton). */
+export async function reloadAmazonCategories(): Promise<{ ok: true; roots: CategoryOption[] } | { ok: false; error: string }> {
+  try {
+    await guard();
+    const { refreshCategoryList } = await import("@/lib/finderSync");
+    const r = await refreshCategoryList();
+    return { ok: true, roots: r.roots };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Keepa ne répond pas" };
+  }
+}
+
+/** Cherche une catégorie ou sous-catégorie d'Amazon.ca chez Keepa (1 jeton). */
+export async function findAmazonCategories(term: string): Promise<{ ok: true; results: CategoryOption[] } | { ok: false; error: string }> {
+  try {
+    await guard();
+    const { searchKeepaCategories } = await import("@/lib/finderSync");
+    return { ok: true, results: await searchKeepaCategories(String(term ?? "")) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Recherche impossible" };
+  }
+}
