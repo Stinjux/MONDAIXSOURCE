@@ -336,10 +336,12 @@ export async function navCounts(now = new Date(), me: UserKey = "owner") {
     prisma.product.count({ where: { countsTowardGoal: true, goalWeek: { lte: current }, reviewStatus: { in: ["TO_REVIEW", "IN_PROGRESS"] } } }),
     prisma.supplierOffer.findMany({ where: { stockStatus: "IN_STOCK", backInStockAt: { not: null } }, select: { backInStockAt: true, backInStockAckAt: true } }),
   ]);
-  const [approvals, keepaAlerts] = await Promise.all([buyActionCount(me), keepaAlertCount(me).catch(() => 0)]);
+  const { finderTodoCount } = await import("./finderQueries");
+  const [approvals, keepaAlerts, finderTodo] = await Promise.all([buyActionCount(me), keepaAlertCount(me).catch(() => 0), finderTodoCount().catch(() => 0)]);
   return {
     approvals,
     keepaAlerts,
+    finderTodo,
     duplicates: duplicates.filter((p) => duplicateAlertActive(p.lastDuplicateAt, p.duplicateAckAt)).length,
     review,
     backInStock: backInStock.filter((o) => duplicateAlertActive(o.backInStockAt, o.backInStockAckAt)).length,

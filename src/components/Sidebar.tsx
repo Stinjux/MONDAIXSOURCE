@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BarChart3, BellRing, CalendarCheck, ChevronDown, ChevronsLeft, ChevronsRight, Copy, Handshake, History, KanbanSquare, LayoutDashboard, LogOut, Menu, PackageX, Radar, Receipt, Rows3, Rows4,
+  BarChart3, BellRing, CalendarCheck, ClipboardCheck, ScanSearch, SlidersHorizontal, ChevronDown, ChevronsLeft, ChevronsRight, Copy, Handshake, History, KanbanSquare, LayoutDashboard, LogOut, Menu, PackageX, Radar, Receipt, Rows3, Rows4,
   Search, Settings, ShoppingBag, ShoppingBasket, ShoppingCart, Store, Table2, X,
 } from "lucide-react";
 import { logout } from "@/app/(app)/actions";
@@ -13,7 +13,7 @@ import { useUser } from "./UserContext";
 import { ROLE_LABELS } from "@/lib/users";
 import { DEFAULT_UI, readUi, setUi, type UiPrefs } from "./uiPrefs";
 
-type Counts = { duplicates: number; review: number; backInStock: number; approvals: number; keepaAlerts: number };
+type Counts = { duplicates: number; review: number; backInStock: number; approvals: number; keepaAlerts: number; finderTodo: number };
 type Item = { href: string; label: string; icon: typeof LayoutDashboard; count?: keyof Counts; partnerOnly?: boolean };
 
 export const NAV_SECTIONS: { key: string; title: string; items: Item[] }[] = [
@@ -35,6 +35,16 @@ export const NAV_SECTIONS: { key: string; title: string; items: Item[] }[] = [
     items: [
       { href: "/keepa-alert", label: "Keepa Alert", icon: BellRing, count: "keepaAlerts" },
       { href: "/keepa", label: "Journal Keepa", icon: Radar },
+    ],
+  },
+  {
+    key: "finder",
+    title: "Keepa Product Finder",
+    items: [
+      { href: "/keepa-finder", label: "Tableau de bord", icon: ScanSearch },
+      { href: "/keepa-finder/decision", label: "Buy Keepa Decision", icon: ClipboardCheck, count: "finderTodo" },
+      { href: "/keepa-finder/historique", label: "Historique", icon: History },
+      { href: "/keepa-finder/parametres", label: "Paramètres", icon: SlidersHorizontal },
     ],
   },
   {
@@ -105,7 +115,11 @@ const COLLAPSE_CSS = NAV_SECTIONS.map(
 ).join("");
 
 /** Lien actif : la page elle-même ou une de ses sous-pages (/keepa ne s'allume pas sur /keepa-alert). */
-const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
+const ALL_HREFS = NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.href));
+const within = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
+// Le lien le plus précis gagne (ex. /keepa-finder/decision n'active pas aussi /keepa-finder)
+const isActive = (pathname: string, href: string) =>
+  href === "/" ? pathname === "/" : within(pathname, href) && !ALL_HREFS.some((h) => h !== href && h.startsWith(`${href}/`) && within(pathname, h));
 
 function NavLinks({ counts, onNavigate }: { counts: Counts; onNavigate?: () => void }) {
   const pathname = usePathname();

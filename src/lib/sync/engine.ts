@@ -184,6 +184,8 @@ class Ingestor {
       let product = this.products.get(row.asin);
       if (!product) {
         const countsTowardGoal = row.source === "LEADS";
+        // Source du lead : KEEPA si Keepa Product Finder avait trouvé cet ASIN avant (fixé à la création)
+        const fromFinder = await db.finderCandidate.findUnique({ where: { asin: row.asin }, select: { id: true } });
         product = await db.product.create({
           data: {
             asin: row.asin,
@@ -194,6 +196,7 @@ class Ingestor {
             firstSource: firstSource ?? row.source,
             countsTowardGoal,
             goalWeek: countsTowardGoal ? weekKey(firstDiscovery) : null,
+            leadOrigin: fromFinder ? "KEEPA" : null,
           },
           select: { id: true, asin: true },
         });

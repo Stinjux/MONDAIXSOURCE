@@ -48,7 +48,7 @@ function reader(sheets: { LEADS: string[][]; OUT_OF_STOCK: string[][] }) {
 
 async function reset() {
   await db.$executeRawUnsafe(
-    `TRUNCATE "PurchaseItem", "Purchase", "ImportIssue", "ImportEvent", "PriceSnapshot", "StockCheck", "Occurrence", "SupplierOffer", "Product", "ChangeLog", "AppSetting", "Lead", "DataBackup", "SupplierOrder", "KeepaSnapshot", "BuyVote" CASCADE`,
+    `TRUNCATE "PurchaseItem", "Purchase", "ImportIssue", "ImportEvent", "PriceSnapshot", "StockCheck", "Occurrence", "SupplierOffer", "Product", "ChangeLog", "AppSetting", "Lead", "DataBackup", "SupplierOrder", "KeepaSnapshot", "BuyVote", "FinderCandidate", "FinderRun", "FinderEvent" CASCADE`,
   );
 }
 
@@ -398,6 +398,147 @@ test("Keepa : leads actifs mis à jour selon les jetons, jamais deux fois le mê
     // Sans clé : rien n'est fait
     delete process.env.KEEPA_API_KEY;
     assert.equal((await keepaSync.runKeepa({ db, fetch: fakeKeepa(100).impl, trigger: "TEST" })).status, "SKIPPED");
+  } finally {
+    if (saved === undefined) delete process.env.KEEPA_API_KEY;
+    else process.env.KEEPA_API_KEY = saved;
+  }
+});
+
+// --- Keepa Product Finder : faux Keepa (catégories, recherche, produits) et fausse Sheet ---
+function fakeFinderKeepa(start: number) {
+  let tokens = start;
+  const queries: Record<string, unknown>[] = [];
+  const productAsked: string[][] = [];
+  const arr = (v: Record<number, number>) => Array.from({ length: 36 }, (_, i) => v[i] ?? -1);
+  const ok = (body: Record<string, unknown>, consumed: number) => {
+    tokens -= consumed;
+    return new Response(JSON.stringify({ ...body, tokensLeft: tokens, refillIn: 60000, refillRate: 1, tokensConsumed: consumed }));
+  };
+  const impl = (async (input: string) => {
+    const u = new URL(String(input));
+    if (u.pathname === "/token") return new Response(JSON.stringify({ tokensLeft: tokens, refillIn: 60000, refillRate: 1 }));
+    if (u.pathname === "/category")
+      return ok({ categories: { "3006902011": { catId: 3006902011, name: "Tools & Home Improvement", parent: 0 }, "6948389011": { catId: 6948389011, name: "Automotive", parent: 0 } } }, 1);
+    if (u.pathname === "/query") {
+      const sel = JSON.parse(u.searchParams.get("selection")!);
+      queries.push(sel);
+      const priority = sel.current_COUNT_NEW_lte === 10 && sel.monthlySold_gte === 50;
+      const asinList = priority ? ["B0AAAAAAAA", "B0SHEET001", "B0K0000001", "B0K0000002", "B0K0000003", "B0K0000004", "B0K0000005"] : ["B0K0000006"];
+      return ok({ asinList, totalResults: asinList.length }, 11);
+    }
+    const asins = (u.searchParams.get("asin") ?? "").split(",");
+    productAsked.push(asins);
+    const products = asins.map((asin) => ({
+      asin, title: `Produit ${asin}`, brand: "Acme", upcList: ["012345678905"], rootCategory: 3006902011,
+      availabilityAmazon: asin === "B0K0000002" ? 0 : -1, // K2 : Amazon vend → écarté
+      monthlySold: asin === "B0K0000003" ? null : 100, // K3 : ventes non publiées
+      referralFeePercentage: 15, fbaFees: { pickAndPackFee: 600 },
+      stats: { current: arr({ 3: 5000, 11: 6, 16: 45, 17: 200, 18: 4000, 34: 4, 35: 2, ...(asin === "B0K0000002" ? { 0: 3900 } : ({} as Record<number, number>)) }), avg90: arr({ 3: 5200, 18: 4000 }) },
+    }));
+    return ok({ products }, asins.length * 3);
+  }) as unknown as typeof fetch;
+  return { impl, queries, productAsked, tokens: () => tokens };
+}
+
+function fakeSheet(otherAsins: string[]) {
+  const rows: (string | number)[][] = [];
+  const client = {
+    readOwnTab: async () => new Map(rows.map((r, i) => [String(r[1]), i + 2] as [string, number])),
+    readOtherAsins: async () => new Set(otherAsins),
+    append: async (rs: (string | number)[][]) => {
+      const first = rows.length + 2;
+      rows.push(...rs.map((r) => [...r]));
+      return first;
+    },
+    updateStatus: async (u: { row: number; status: string; checked: string }[]) => {
+      for (const x of u) {
+        rows[x.row - 2][23] = x.status;
+        rows[x.row - 2][24] = x.checked;
+      }
+    },
+  };
+  return { rows, client };
+}
+
+test("Keepa Product Finder : recherche reprenable, doublons écartés, statuts, Sheet en ajout seulement", { skip }, async () => {
+  const finder = await import("../src/lib/finderSync");
+  const { DEFAULT_FINDER_SETTINGS } = await import("../src/lib/finderSettings");
+  await run({ LEADS: BASE_LEADS, OUT_OF_STOCK: BASE_OOS });
+  const saved = process.env.KEEPA_API_KEY;
+  process.env.KEEPA_API_KEY = "cle-de-test";
+  try {
+    await finder.saveFinderSettings(
+      { ...DEFAULT_FINDER_SETTINGS, enabled: true, weeklyTarget: 3, weeklyMax: 4, maxPages: 1, categories: DEFAULT_FINDER_SETTINGS.categories.map((c) => ({ ...c, enabled: c.id === "tools" })) },
+      "owner", db,
+    );
+    const sheet = fakeSheet(["B0SHEET001"]);
+    // 1er passage : 15 jetons = catégories (1) + une recherche (11) + un seul produit (3) → pause
+    const k1 = fakeFinderKeepa(15);
+    const s1 = await finder.stepFinder({ db, fetch: k1.impl, now: NOW, sheet: sheet.client });
+    assert.equal(s1.status, "RUNNING");
+    assert.match(s1.message ?? "", /jetons/);
+    const settings = await finder.getFinderSettings(db);
+    assert.equal(settings.categories.find((c) => c.id === "tools")!.keepaId, 3006902011, "identifiant réel lu chez Keepa");
+    assert.deepEqual(k1.queries[0].rootCategory, ["3006902011"]);
+    assert.equal(k1.queries[0].current_COUNT_NEW_lte, 10, "2 à 10 vendeurs d'abord");
+    // Doublons : le lead manuel et l'ASIN déjà dans un autre onglet ne sont jamais enrichis ni ajoutés
+    const dups = await db.finderEvent.findMany({ where: { kind: "DUPLICATE" }, orderBy: { asin: "asc" } });
+    assert.deepEqual(dups.map((d) => [d.asin, (d.detail as { where: string }).where]), [["B0AAAAAAAA", "LEADS"], ["B0SHEET001", "SHEET"]]);
+    assert.ok(!k1.productAsked.flat().includes("B0AAAAAAAA"));
+    assert.equal(await db.finderCandidate.count({ where: { enrichedAt: { not: null } } }), 1);
+
+    // 2e passage (après une interruption) : reprend là où il s'était arrêté
+    const k2 = fakeFinderKeepa(1000);
+    const s2 = await finder.stepFinder({ db, fetch: k2.impl, now: new Date(NOW.getTime() + 15 * 60_000), sheet: sheet.client });
+    assert.equal(s2.status, "DONE");
+    assert.match(s2.message ?? "", /Plafond de 4 leads/);
+    assert.equal(k2.queries.length, 0, "page déjà lue : pas redemandée");
+    const cands = await db.finderCandidate.findMany({ orderBy: { asin: "asc" } });
+    assert.deepEqual(cands.map((c) => c.asin), ["B0K0000001", "B0K0000002", "B0K0000003", "B0K0000004", "B0K0000005"]);
+    assert.deepEqual(cands.map((c) => c.status), ["TO_SOURCE", "REJECTED", "TO_SOURCE", "TO_SOURCE", "TO_SOURCE"]);
+    assert.ok(cands.every((c) => c.leadOrigin === "KEEPA" && c.foundWeek === "2026-10-12"));
+    const allAsked = [...k1.productAsked.flat(), ...k2.productAsked.flat()];
+    assert.equal(new Set(allAsked).size, allAsked.length, "aucun ASIN enrichi deux fois");
+    const runRow = await db.finderRun.findFirstOrThrow();
+    assert.deepEqual([runRow.trigger, runRow.status, runRow.found, runRow.duplicates, runRow.newLeads, runRow.enriched, runRow.rejected], ["AUTO", "SUCCESS", 7, 2, 5, 5, 1]);
+    assert.equal(runRow.tokensUsed, 1 + 11 + 15);
+
+    // Sheet : 4 lignes ajoutées (pas le rejeté), source KEEPA
+    assert.deepEqual(sheet.rows.map((r) => r[1]), ["B0K0000001", "B0K0000003", "B0K0000004", "B0K0000005"]);
+    assert.ok(sheet.rows.every((r) => r[22] === "KEEPA" && r[23] === "TO SOURCE"));
+    assert.equal(sheet.rows[1][5], "non publiées");
+
+    // Recherche déjà faite cette semaine : rien à faire, rien d'ajouté deux fois
+    const s3 = await finder.stepFinder({ db, fetch: fakeFinderKeepa(1000).impl, now: new Date(NOW.getTime() + 30 * 60_000), sheet: sheet.client });
+    assert.equal(s3.status, "IDLE");
+    assert.equal(sheet.rows.length, 4);
+
+    // Buy Keepa Decision : prix fournisseur + correspondance vérifiée → QUALIFIED, journalisé, Sheet mise à jour (statut seulement)
+    const k1Row = cands[0];
+    await assert.rejects(finder.updateCandidate(k1Row.id, { supplierPrice: 20, matchVerified: true }, "partner", db), /Cochez chaque point/);
+    const checks = { upc: true, model: true, size: true, qty: true, variant: true };
+    const u = await finder.updateCandidate(k1Row.id, { supplierName: "Canadian Tire", supplierPrice: 20, matchChecks: checks, matchVerified: true }, "partner", db);
+    assert.equal(u.status, "QUALIFIED");
+    const log = await db.changeLog.findFirstOrThrow({ where: { entity: "FinderCandidate", entityId: k1Row.id } });
+    assert.equal(log.actor, "partner");
+    const before = JSON.stringify(sheet.rows[0].slice(0, 23));
+    assert.equal(await finder.syncFinderSheetNow(db, sheet.client), true);
+    assert.equal(sheet.rows[0][23], "QUALIFIED");
+    assert.equal(JSON.stringify(sheet.rows[0].slice(0, 23)), before, "seules Statut et Dernière vérification changent");
+
+    // Une nouvelle ligne LEADS dont l'ASIN vient de Keepa garde la source KEEPA ; les anciens leads ne changent pas
+    await run({ LEADS: [...BASE_LEADS, lead("Produit K1", "B0K0000001", "https://www.canadiantire.ca/k1")], OUT_OF_STOCK: BASE_OOS }, new Date(NOW.getTime() + 3600_000));
+    assert.equal((await db.product.findUniqueOrThrow({ where: { asin: "B0K0000001" } })).leadOrigin, "KEEPA");
+    assert.equal((await db.product.findUniqueOrThrow({ where: { asin: "B0AAAAAAAA" } })).leadOrigin, null);
+
+    // Deux passages simultanés : un seul travaille
+    await finder.startFinderRun("owner", db, new Date(NOW.getTime() + 2 * 3600_000));
+    await assert.rejects(finder.startFinderRun("owner", db), /déjà en cours/);
+    const both = await Promise.all([0, 1].map(() => finder.stepFinder({ db, fetch: fakeFinderKeepa(1000).impl, now: new Date(NOW.getTime() + 2 * 3600_000), sheet: sheet.client })));
+    assert.ok(both.some((r) => r.status === "SKIPPED"));
+    // Rien n'est jamais supprimé
+    assert.equal(await db.finderCandidate.count({ where: { asin: { in: cands.map((c) => c.asin) } } }), 5);
+    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: "B0K0000002" } })).status, "REJECTED");
   } finally {
     if (saved === undefined) delete process.env.KEEPA_API_KEY;
     else process.env.KEEPA_API_KEY = saved;
