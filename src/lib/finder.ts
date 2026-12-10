@@ -202,10 +202,10 @@ export function finderSelection(s: FinderSettings, step: FinderStep): Record<str
 export const finderQueryPath = (selection: Record<string, unknown>) =>
   `/query?domain=${KEEPA_DOMAIN_CA}&selection=${encodeURIComponent(JSON.stringify(selection))}`;
 
-/** Leads encore permis cette semaine pour une passe : les vendeurs prioritaires vont jusqu'au plafond (150),
- *  les autres seulement jusqu'à l'objectif (100). Les critères ne sont jamais assouplis pour atteindre l'objectif. */
-export function weeklyRoom(s: FinderSettings, priority: boolean, leadsThisWeek: number): number {
-  return Math.max(0, (priority ? s.weeklyMax : s.weeklyTarget) - leadsThisWeek);
+/** Leads encore permis cette semaine : jusqu'au plafond (150 par défaut) pour tous les produits ; une fois atteint,
+ *  les jetons Keepa passent à la vérification. Les critères ne sont jamais assouplis pour atteindre l'objectif. */
+export function weeklyRoom(s: FinderSettings, leadsThisWeek: number): number {
+  return Math.max(0, s.weeklyMax - leadsThisWeek);
 }
 
 // --- Catégories : identifiants réels lus chez Keepa ---

@@ -18,6 +18,7 @@ import type { PrismaClient } from "@prisma/client";
 import { prisma as defaultDb } from "./prisma";
 import { localDateKey, weekKey } from "./dates";
 import { KEEPA_DOMAIN_CA, KEEPA_MAX_ASINS, KeepaError, keepaCall, keepaKey, keepaTokenStatus, parseTokens } from "./keepa";
+import type { KeepaTier } from "./keepaSync";
 import {
   evaluateCandidate, FINDER_PASSES, FINDER_PER_PAGE, FINDER_PRODUCT_COST, FINDER_QUERY_COST, finderPlan, finderQueryPath, finderSelection,
   finderSheetRow, lastSlot, parseFinderProduct, parseKeepaCategories, resolveCategoryIds, splitDuplicates, STATUS_LABELS, stepSeries, weeklyRoom,
@@ -303,8 +304,9 @@ async function advance(db: Db, runId: string, settings: FinderSettings, tax: Tax
     }
 
     for (let i = 0; i < 200 && Date.now() < deadline; i++) {
-      // a) Enrichir les nouveaux ASIN (seulement eux : les doublons ont été écartés avant)
-      const pending = await db.finderCandidate.findMany({ where: { runId, enrichedAt: null, manualReject: false }, select: { id: true, asin: true }, orderBy: { foundAt: "asc" }, take: KEEPA_MAX_ASINS });
+      // a) Analyser les nouveaux ASIN avant de chercher plus (seulement eux : les doublons ont été écartés avant),
+      //    y compris ceux restés sans analyse d'une recherche précédente (arrêtée avant de les analyser)
+      const pending = await db.finderCandidate.findMany({ where: { enrichedAt: null, manualReject: false }, select: { id: true, asin: true }, orderBy: { foundAt: "asc" }, take: KEEPA_MAX_ASINS });
       if (pending.length) {
         if (budgetLeft() < productCost) {
           finished = { status: "STOPPED", message: `Budget de ${snapshot.tokenBudget} jetons atteint` };
@@ -343,7 +345,7 @@ async function advance(db: Db, runId: string, settings: FinderSettings, tax: Tax
 
       // b) Ajouter les nouveaux ASIN de la dernière page, dans la limite de la semaine
       if (cursor.queue.length) {
-        const room = weeklyRoom(settings, FINDER_PASSES[cursor.queuePass]?.priority ?? false, week);
+        const room = weeklyRoom(settings, week);
         if (room <= 0) {
           cursor.queue = [];
           await save();
@@ -368,7 +370,7 @@ async function advance(db: Db, runId: string, settings: FinderSettings, tax: Tax
         break;
       }
       const pass = FINDER_PASSES[step.pass];
-      if (cursor.exhausted.includes(stepSeries(step)) || weeklyRoom(settings, pass.priority, week) <= 0) {
+      if (cursor.exhausted.includes(stepSeries(step)) || weeklyRoom(settings, week) <= 0) {
         cursor.step++;
         continue;
       }
@@ -424,6 +426,105 @@ const CANDIDATE_KEEPA_FIELDS = [
   "title", "brand", "categoryName", "rootCategory", "upc", "ean", "model", "size", "color", "packageQty", "buyBox", "buyBoxAvg90", "buyBoxMin", "buyBoxMax",
   "amazonSelling", "amazonBuyBoxPct", "newOffers", "fbaOffers", "fbmOffers", "salesRank", "salesRankAvg90", "monthlySold", "rating", "reviews", "fbaFee", "referralPct",
 ] as const;
+
+/**
+ * Niveau de priorité d'un lead du Finder pendant la vérification (mêmes niveaux que les leads MondaixSource) :
+ * 0 = jamais analysé, 1 = validé (correspondance vérifiée ou QUALIFIED), 2 = autre lead actif, 3 = écarté par les critères.
+ * Les leads écartés à la main ne sont pas revérifiés.
+ */
+function candidateTier(c: { status: string; matchVerified: boolean; enrichedAt: Date | null }): KeepaTier {
+  if (!c.enrichedAt) return 0;
+  if (c.status === "REJECTED") return 3;
+  return c.matchVerified || c.status === "QUALIFIED" ? 1 : 2;
+}
+/** Données suivies d'une vérification à l'autre (évolution enregistrée dans l'historique) */
+const VERIFY_TRACKED = ["buyBox", "newOffers", "fbaOffers", "monthlySold", "salesRank", "amazonSelling"] as const;
+
+/**
+ * Vérification : une fois la recherche de la semaine terminée, les jetons Keepa revérifient les leads du Finder
+ * (sauf ceux devenus des leads MondaixSource, suivis par la mise à jour Keepa quotidienne, et ceux écartés à la main),
+ * au plus une fois tous les `recheckDays` jours, niveau par niveau avec les leads MondaixSource (keepaScheduler).
+ */
+export async function verifyCandidates(db: Db, settings: FinderSettings, tax: TaxConfig, now: Date, opts: FinderOptions & { tier?: KeepaTier; excludeRunId?: string } = {}): Promise<{ checked: number; message?: string }> {
+  const fetchImpl = opts.fetch ?? fetch;
+  const deadline = Date.now() + (opts.maxMs ?? 4 * 60_000);
+  const due = new Date(now.getTime() - settings.recheckDays * 86_400_000);
+  const [candidates, products] = await Promise.all([
+    db.finderCandidate.findMany({
+      where: {
+        manualReject: false,
+        OR: [
+          // Jamais analysés (recherche arrêtée avant leur analyse : budget, fin de semaine, arrêt à la main)
+          { enrichedAt: null, status: "NEW_LEAD", ...(opts.excludeRunId ? { runId: { not: opts.excludeRunId } } : {}) },
+          { enrichedAt: { not: null }, status: { in: ["TO_SOURCE", "TO_VERIFY", "QUALIFIED", "REJECTED"] }, OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: due } }] },
+        ],
+      },
+      orderBy: { lastCheckedAt: "asc" },
+      take: 5000,
+    }),
+    db.product.findMany({ select: { asin: true } }),
+  ]);
+  const inLeads = new Set(products.map((p) => p.asin.toUpperCase()));
+  // Jamais analysés d'abord, puis validés, autres actifs, écartés (les plus anciennement vérifiés d'abord dans chaque niveau)
+  const queue = candidates
+    .filter((c) => !inLeads.has(c.asin) && (opts.tier === undefined || candidateTier(c) === opts.tier))
+    .sort((a, b) => candidateTier(a) - candidateTier(b))
+    .slice(0, 1000);
+  if (!queue.length) return { checked: 0 };
+  const costRow = await db.appSetting.findUnique({ where: { key: COST_KEY } });
+  const productCost = typeof costRow?.value === "number" && costRow.value > 0 ? costRow.value : FINDER_PRODUCT_COST;
+  let tokens = (await keepaTokenStatus(fetchImpl)).tokensLeft;
+  let checked = 0;
+  try {
+    while (queue.length && Date.now() < deadline) {
+      const n = Math.min(queue.length, KEEPA_MAX_ASINS, Math.floor(tokens / productCost));
+      if (n <= 0) return { checked, message: checked ? `${checked} lead(s) Finder revérifié(s), suite au prochain passage (jetons)` : undefined };
+      const batch = queue.splice(0, n);
+      const json = await keepaCall(`/product?domain=${KEEPA_DOMAIN_CA}&asin=${batch.map((b) => b.asin).join(",")}&stats=${settings.historyDays}&buybox=1&history=0`, fetchImpl);
+      const t = parseTokens(json);
+      tokens = t ? t.tokensLeft : tokens - n * productCost;
+      const found = new Map(
+        (Array.isArray(json.products) ? json.products : [])
+          .map((p) => (p && typeof p === "object" ? parseFinderProduct(p as Record<string, unknown>) : null))
+          .filter((p): p is FinderProduct => !!p)
+          .map((p) => [p.asin, p]),
+      );
+      for (const c of batch) {
+        const p = found.get(c.asin) ?? null;
+        await saveEnrichment(db, c.id, p, settings, tax, now, null);
+        const changes: Record<string, [unknown, unknown]> = {};
+        const norm = (k: (typeof VERIFY_TRACKED)[number], v: unknown) => (v == null ? null : typeof v === "number" && k !== "buyBox" ? Math.round(v) : v);
+        if (p && c.enrichedAt)
+          for (const k of VERIFY_TRACKED) {
+            const [was, is] = [norm(k, c[k]), norm(k, p[k])];
+            if (is != null && was !== is) changes[k] = [was, is];
+          }
+        if (Object.keys(changes).length) await db.finderEvent.create({ data: { asin: c.asin, kind: "CHECK", detail: JSON.parse(JSON.stringify({ changes })) } });
+        checked++;
+      }
+    }
+  } catch (e) {
+    if (e instanceof KeepaError && (e.status === 429 || e.status === 503)) return { checked, message: "Plus de jetons Keepa pour l'instant : vérification reprise au prochain passage" };
+    throw e;
+  }
+  return { checked };
+}
+
+/** Vérification d'un niveau de priorité (passage automatique), hors recherche en cours. */
+export async function verifyFinderLeads(tier: KeepaTier, opts: FinderOptions = {}): Promise<{ checked: number; message?: string }> {
+  const db = opts.db ?? defaultDb;
+  if (!keepaKey()) return { checked: 0 };
+  const settings = await getFinderSettings(db);
+  // Les leads jamais analysés (niveau 0) le sont même si l'automatisation est coupée ; pendant une recherche,
+  // c'est elle qui les analyse avant de chercher plus
+  if ((tier !== 0 && !settings.enabled) || (await activeFinderRun(db))) return { checked: 0 };
+  if (!(await acquireLock(db))) return { checked: 0 };
+  try {
+    return await verifyCandidates(db, settings, await loadTax(db), opts.now ?? new Date(), { ...opts, tier });
+  } finally {
+    await releaseLock(db);
+  }
+}
 
 /** Enregistre la dernière analyse Keepa d'un lead et son statut. */
 export async function saveEnrichment(db: Db, id: string, p: FinderProduct | null, settings: FinderSettings, tax: TaxConfig, now: Date, runId: string | null) {

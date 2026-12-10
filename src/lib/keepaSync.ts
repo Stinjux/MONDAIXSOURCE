@@ -21,8 +21,21 @@ const COST_KEY = "keepa.cost";
 /** Résultat du dernier passage (affiché dans Settings), y compris une erreur avant tout appel (clé invalide…) */
 export const KEEPA_STATUS_KEY = "keepa.status";
 
-/** Les leads rejetés sont analysés une fois par semaine (Keepa Alert) */
+/** Les leads rejetés (et achetés) sont analysés une fois par semaine (Keepa Alert) */
 export const REJECTED_EVERY_DAYS = 7;
+
+/**
+ * Priorité de vérification : 0 = leads jamais analysés (nouveaux leads ajoutés, passent avant tout, même avant la
+ * recherche Keepa Product Finder), 1 = leads validés (chaque jour), 2 = autres leads actifs (chaque jour),
+ * 3 = rejetés et achetés (une fois par semaine). Les jetons vont d'abord au niveau 0, puis 1, etc.
+ */
+export type KeepaTier = 0 | 1 | 2 | 3;
+export const KEEPA_TIERS: KeepaTier[] = [0, 1, 2, 3];
+export function leadTier(reviewStatus: string, purchased: boolean, neverChecked = false): KeepaTier {
+  if (purchased || reviewStatus === "REJECTED") return 3;
+  if (neverChecked) return 0;
+  return reviewStatus === "VALIDATED" ? 1 : 2;
+}
 
 export type KeepaRunResult = {
   status: "SUCCESS" | "FAILED" | "SKIPPED";
@@ -77,6 +90,8 @@ export type KeepaRunOptions = {
   /** Mise à jour à la demande de ces ASIN (bouton de la fiche lead : passe outre la règle d'un passage par jour) */
   asins?: string[];
   maxBatches?: number;
+  /** Seulement ce niveau de priorité (passage automatique, niveau par niveau avec les leads du Finder) */
+  tier?: KeepaTier;
 };
 
 export async function runKeepa(opts: KeepaRunOptions = {}): Promise<KeepaRunResult> {
@@ -100,7 +115,8 @@ async function runKeepaInner(opts: KeepaRunOptions): Promise<KeepaRunResult> {
   let runId: string | undefined;
   const result: KeepaRunResult = { status: "SUCCESS", ...empty };
   try {
-    // Leads concernés : actifs chaque jour, puis rejetés chaque semaine (jamais les achetés), ou ceux demandés
+    // Tous les leads : jamais analysés, puis validés, puis les autres actifs (chaque jour), puis rejetés et achetés (chaque semaine),
+    // ou seulement ceux demandés / ceux d'un niveau de priorité
     const purchased = new Set(
       (await db.purchaseItem.findMany({ where: { purchase: { cancelledAt: null } }, select: { asin: true } })).map((i) => i.asin),
     );
@@ -108,10 +124,11 @@ async function runKeepaInner(opts: KeepaRunOptions): Promise<KeepaRunResult> {
       where: opts.asins ? { asin: { in: opts.asins } } : undefined,
       select: { id: true, asin: true, keepaCheckedAt: true, firstSeenAt: true, reviewStatus: true },
     });
-    const pool = candidates.filter((p) => !purchased.has(p.asin));
+    const tierOf = (p: (typeof candidates)[number]) => leadTier(p.reviewStatus, purchased.has(p.asin), !p.keepaCheckedAt);
+    const tiers = KEEPA_TIERS.filter((t) => opts.tier === undefined || t === opts.tier);
     const due = opts.asins
       ? candidates
-      : [...dueOrder(pool.filter((p) => p.reviewStatus !== "REJECTED"), now), ...dueOrder(pool.filter((p) => p.reviewStatus === "REJECTED"), now, REJECTED_EVERY_DAYS)];
+      : tiers.flatMap((t) => dueOrder(candidates.filter((p) => tierOf(p) === t), now, t === 3 ? REJECTED_EVERY_DAYS : 1));
     if (!due.length) return { ...result, status: "SKIPPED", message: "Aucun lead à mettre à jour pour l'instant" };
 
     const status = await keepaTokenStatus(fetchImpl);

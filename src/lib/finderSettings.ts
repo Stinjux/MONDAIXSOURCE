@@ -48,9 +48,12 @@ export type FinderSchedule = { frequency: "WEEKLY" | "DAILY"; /** 1 = lundi … 
 export type FinderSettings = {
   /** Recherche automatique activée */
   enabled: boolean;
-  /** Objectif de leads par semaine, puis plafond (seuls les leads prioritaires dépassent l'objectif) */
+  /** Objectif minimum de leads par semaine (signalé s'il n'est pas atteint), puis plafond : une fois le plafond
+   *  atteint, la recherche s'arrête et les jetons Keepa passent à la vérification */
   weeklyTarget: number;
   weeklyMax: number;
+  /** Vérification : chaque lead du Finder encore actif est revérifié chez Keepa tous les N jours */
+  recheckDays: number;
   /** Nombre de vendeurs prioritaire (cherché en premier, seul autorisé au-delà de l'objectif) */
   prioritySellersMin: number;
   prioritySellersMax: number;
@@ -109,6 +112,7 @@ export const DEFAULT_FINDER_SETTINGS: FinderSettings = {
   enabled: false,
   weeklyTarget: 100,
   weeklyMax: 150,
+  recheckDays: 7,
   prioritySellersMin: 2,
   prioritySellersMax: 10,
   monthlySalesMin: 50,
@@ -218,6 +222,7 @@ export function parseFinderSettings(value: unknown): FinderSettings {
     enabled: bool(v.enabled, d.enabled),
     weeklyTarget,
     weeklyMax: Math.max(weeklyTarget, Math.round(num(v.weeklyMax, d.weeklyMax, 1, 1000))),
+    recheckDays: Math.round(num(v.recheckDays, d.recheckDays, 1, 90)),
     prioritySellersMin,
     prioritySellersMax: Math.max(prioritySellersMin, Math.round(num(v.prioritySellersMax, d.prioritySellersMax, 0, 1000))),
     monthlySalesMin: Math.round(num(v.monthlySalesMin, d.monthlySalesMin, 0, 1_000_000)),

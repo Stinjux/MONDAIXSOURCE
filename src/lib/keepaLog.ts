@@ -4,8 +4,8 @@ import { localDateKey } from "./dates";
 
 /**
  * TODAY : analysé aujourd'hui · PENDING : à analyser aujourd'hui (actif pas encore fait, ou rejeté dont la
- * semaine est passée) · NEVER : jamais analysé · WEEKLY : rejeté, analysé une fois par semaine, pas encore dû ·
- * OUT : acheté (plus analysé automatiquement)
+ * semaine est passée) · NEVER : jamais analysé · WEEKLY : rejeté ou acheté, analysé une fois par semaine, pas encore
+ * dû · OUT : hors rotation (plus utilisé : les achetés sont analysés chaque semaine)
  */
 export type KeepaLeadState = "TODAY" | "PENDING" | "NEVER" | "WEEKLY" | "OUT";
 /** DATA : Keepa a renvoyé des données · NO_DATA : interrogé, mais Keepa n'avait rien pour cet ASIN */
@@ -15,7 +15,7 @@ export const KEEPA_STATE_LABELS: Record<KeepaLeadState, string> = {
   TODAY: "Analysé aujourd'hui",
   PENDING: "En attente aujourd'hui",
   NEVER: "Jamais analysé",
-  WEEKLY: "Rejeté · chaque semaine",
+  WEEKLY: "Rejeté ou acheté · chaque semaine",
   OUT: "Hors rotation",
 };
 

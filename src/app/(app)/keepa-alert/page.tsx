@@ -6,8 +6,7 @@ import { loadKeepaAlerts } from "@/lib/keepaAlertQueries";
 
 export const metadata = { title: "Keepa Alert" };
 
-export default async function KeepaAlertPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  const { tab } = await searchParams;
+export default async function KeepaAlertPage() {
   const me = await requireAdmin();
   const { alerts, thresholds } = await loadKeepaAlerts(me);
   return (
@@ -15,9 +14,9 @@ export default async function KeepaAlertPage({ searchParams }: { searchParams: P
       <PageHeader
         eyebrow="Keepa"
         title="Keepa Alert"
-        description="Chaque lead analysé par Keepa, selon vos critères : New good (devient profitable à la dernière analyse), Still good (toujours profitable, depuis quand) et Still below target (pas encore dans vos critères)."
+        description="Les leads devenus profitables à leur dernière analyse Keepa (New good), selon vos critères : avant → maintenant, date et prix extrait."
       />
-      <KeepaAlertBoard alerts={alerts} thresholds={thresholds} configured={!!keepaKey()} initialTab={tab} />
+      <KeepaAlertBoard alerts={alerts} thresholds={thresholds} configured={!!keepaKey()} />
     </>
   );
 }
