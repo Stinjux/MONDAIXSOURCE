@@ -22,10 +22,104 @@ function Num({ value, onChange, step = "any", placeholder }: { value: number | n
   );
 }
 
+// Explication affichée par le « ? » de chaque champ
+const HELP: Record<string, string> = {
+  Automatisation: "Coché : l'app lance la recherche toute seule selon le calendrier. Décoché : seulement avec le bouton « Lancer une recherche » du tableau de bord.",
+  Fréquence: "Une recherche par semaine ou chaque jour. L'objectif de leads reste compté par semaine.",
+  Jour: "Jour de la recherche automatique (quand la fréquence est « chaque semaine »).",
+  "Heure (Montréal)": "Heure de Montréal à laquelle la recherche automatique démarre.",
+  "Objectif de leads / semaine": "Nombre de nouveaux leads visés par semaine. Les critères ne sont jamais assouplis pour l'atteindre : s'il n'y a pas assez de bons produits, il y aura moins de leads.",
+  "Plafond / semaine": "Maximum absolu par semaine. Entre l'objectif et le plafond, seuls les produits au nombre de vendeurs prioritaire sont encore ajoutés.",
+  "Vendeurs prioritaires : de": "Les produits qui ont entre ce nombre et le suivant de vendeurs sont cherchés en premier (moins de concurrence pour la Buy Box).",
+  "… à": "Nombre maximum de vendeurs des produits prioritaires.",
+  "Budget de jetons par recherche": "Jetons Keepa qu'une recherche peut utiliser au maximum ; elle s'arrête une fois le budget atteint. Avec environ 1 jeton par minute, 1 500 jetons ≈ une journée.",
+  "Pages lues par catégorie et par passe": "Une page = 100 produits trouvés par Keepa dans une catégorie (environ 11 jetons). Plus de pages = plus de produits, mais plus de jetons.",
+  "Prix Amazon (Buy Box) min. $": "Prix actuel de la Buy Box sur Amazon.ca. Les produits moins chers sont ignorés par Keepa.",
+  "Prix Amazon max. $": "Prix actuel de la Buy Box sur Amazon.ca. Les produits plus chers sont ignorés par Keepa.",
+  "Vendeurs (neufs) min.": "Nombre minimum de vendeurs qui offrent le produit neuf (concurrence totale).",
+  "Vendeurs max.": "Nombre maximum de vendeurs qui offrent le produit neuf. Au-delà, trop de concurrence.",
+  "Vendeurs FBA min.": "Nombre minimum de vendeurs expédiés par Amazon (FBA). Vide = aucune limite.",
+  "Vendeurs FBA max.": "Nombre maximum de vendeurs expédiés par Amazon (FBA). Vide = aucune limite.",
+  "Vendeurs FBM min.": "Nombre minimum de vendeurs qui expédient eux-mêmes (FBM). Vide = aucune limite.",
+  "Vendeurs FBM max.": "Nombre maximum de vendeurs qui expédient eux-mêmes (FBM). Vide = aucune limite.",
+  "Ventes / mois min.": "Ventes du mois dernier publiées par Amazon (« 100+ achetés le mois dernier »). Un produit sans chiffre publié est quand même cherché grâce au Sales Rank, puis marqué « à vérifier ».",
+  "Sales Rank actuel max.": "Classement des ventes dans la catégorie : plus le chiffre est bas, plus le produit se vend. Ex. 30 000 = parmi les 30 000 produits qui se vendent le mieux.",
+  "Sales Rank moyen max.": "Même chose, en moyenne sur la période d'historique : écarte les produits qui ne se vendent bien que depuis quelques jours. Vide = aucune limite.",
+  "Période d'historique": "Nombre de jours utilisés pour les moyennes : Sales Rank moyen, stabilité du prix, part de Buy Box d'Amazon.",
+  "Note min. (sur 5)": "Note moyenne minimum des clients, sur 5 étoiles.",
+  "Nombre d'avis min.": "Nombre minimum d'évaluations des clients.",
+  "Amazon vendeur": "Écarte les produits vendus par Amazon lui-même : il gagne presque toujours la Buy Box.",
+  "Catégories exclues (identifiants Keepa)": "Numéros Keepa de catégories à ne jamais chercher (ex. une sous-catégorie à éviter), séparés par des virgules.",
+  "ROI net min. %": "Retour sur investissement : profit net ÷ prix fournisseur. Ex. 20 % = 2 $ de profit pour 10 $ d'achat.",
+  "Profit net min. $": "Profit par unité après les frais Amazon et les taxes (selon votre réglage de taxes).",
+  "Écart fournisseur / Amazon min. %": "Différence entre le prix Amazon et le prix fournisseur, en % du prix Amazon. Ex. Amazon 40 $, fournisseur 20 $ → 50 %.",
+  "Variation Buy Box max. %": "Écart entre la Buy Box actuelle et sa moyenne. Une grosse variation = prix qui bouge beaucoup en ce moment.",
+  "Stabilité du prix max. %": "Écart entre la Buy Box la plus haute et la plus basse sur la période, en % de la moyenne. Plus c'est bas, plus le prix est stable. Vide = aucune limite.",
+  "Marques exclues": "Marques à ignorer (ex. marques restreintes), séparées par des virgules. Vérifié après l'analyse Keepa, car Keepa ne sait pas exclure une marque.",
+  "Catégorie Keepa (Amazon.ca)": "Catégorie d'Amazon.ca où chercher, choisie dans la liste de Keepa.",
+  "ID Keepa": "Numéro de la catégorie chez Keepa, rempli automatiquement selon le choix.",
+  "Rank max": "Sales Rank maximum pour cette catégorie seulement. « général » = le réglage général.",
+  "Prix min": "Prix Amazon minimum pour cette catégorie seulement. « général » = le réglage général.",
+  "Prix max": "Prix Amazon maximum pour cette catégorie seulement. « général » = le réglage général.",
+  "Vend. min": "Nombre minimum de vendeurs pour cette catégorie seulement. « général » = le réglage général.",
+  "Vend. max": "Nombre maximum de vendeurs pour cette catégorie seulement. « général » = le réglage général.",
+  "Ventes min": "Ventes / mois minimum pour cette catégorie seulement. « général » = le réglage général.",
+  "Adresse de recherche": "Page de recherche du fournisseur. {q} est remplacé par l'UPC, le modèle ou le titre du produit.",
+  "Catégories (vide = toutes)": "Catégories où ce fournisseur est proposé. Ctrl (ou Cmd) + clic pour en choisir plusieurs ; aucune = toutes.",
+};
+
+/** Petit « ? » : explication au survol, au focus clavier ou au clic (téléphone). */
+export function Help({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="group relative ml-1 inline-flex align-middle" onMouseLeave={() => setOpen(false)}>
+      <span
+        role="button"
+        tabIndex={0}
+        aria-label={`Aide : ${text}`}
+        className="grid size-4 cursor-help place-items-center rounded-full border border-line-strong text-[10px] leading-none font-semibold text-ink-3 normal-case hover:border-accent hover:text-accent focus:border-accent focus:text-accent focus:outline-none"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setOpen(false);
+        }}
+        onBlur={() => setOpen(false)}
+      >
+        ?
+      </span>
+      <span
+        role="tooltip"
+        className={cn(
+          "pointer-events-none absolute top-5 left-1/2 z-30 w-64 -translate-x-1/2 rounded-sm border border-line-strong bg-surface p-2 text-left text-[11px] leading-snug font-normal tracking-normal whitespace-normal text-ink normal-case shadow-lg",
+          open ? "block" : "hidden group-hover:block group-focus-within:block",
+        )}
+      >
+        {text}
+      </span>
+    </span>
+  );
+}
+
+/** En-tête de colonne avec son « ? » */
+function Th({ children, help }: { children: string; help?: string }) {
+  const text = help ?? HELP[children];
+  return (
+    <th>
+      {children}
+      {text && <Help text={text} />}
+    </th>
+  );
+}
+
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  const help = HELP[label];
   return (
     <label className="block text-xs text-ink-2">
       <span className="font-medium text-ink">{label}</span>
+      {help && <Help text={help} />}
       <div className="mt-0.5">{children}</div>
       {hint && <span className="mt-0.5 block text-[11px] text-ink-3">{hint}</span>}
     </label>
@@ -91,11 +185,11 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
             </select>
           </Field>
           {num("weeklyTarget", "Objectif de leads / semaine")}
-          {num("weeklyMax", "Plafond / semaine", "Seuls les produits au nombre de vendeurs prioritaire dépassent l'objectif")}
+          {num("weeklyMax", "Plafond / semaine")}
           {num("prioritySellersMin", "Vendeurs prioritaires : de")}
           {num("prioritySellersMax", "… à")}
           {num("tokenBudget", "Budget de jetons par recherche")}
-          {num("maxPages", "Pages lues par catégorie et par passe", "100 produits par page")}
+          {num("maxPages", "Pages lues par catégorie et par passe")}
         </div>
       </Card>
 
@@ -109,9 +203,9 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
           {num("fbaMax", "Vendeurs FBA max.")}
           {num("fbmMin", "Vendeurs FBM min.")}
           {num("fbmMax", "Vendeurs FBM max.")}
-          {num("monthlySalesMin", "Ventes / mois min.", "« X achetés le mois dernier » publié par Amazon")}
-          {num("salesRankMax", "Sales Rank actuel max.", "Sert aussi quand Amazon ne publie pas les ventes")}
-          {num("salesRankAvgMax", "Sales Rank moyen max.", "Sur la période d'historique")}
+          {num("monthlySalesMin", "Ventes / mois min.")}
+          {num("salesRankMax", "Sales Rank actuel max.")}
+          {num("salesRankAvgMax", "Sales Rank moyen max.")}
           <Field label="Période d'historique">
             <select className="field py-1.5" value={s.historyDays} onChange={(e) => set("historyDays", Number(e.target.value))}>
               {[30, 90, 180].map((d) => (
@@ -128,7 +222,7 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
               <input type="checkbox" checked={s.excludeAmazon} onChange={(e) => set("excludeAmazon", e.target.checked)} /> Exclure les produits vendus par Amazon
             </label>
           </Field>
-          <Field label="Catégories exclues (identifiants Keepa)" hint="Séparés par des virgules">
+          <Field label="Catégories exclues (identifiants Keepa)">
             <input
               key={s.excludedCategoryIds.join(",")}
               className="field py-1.5"
@@ -143,10 +237,10 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {num("roiMin", "ROI net min. %")}
           {num("profitMin", "Profit net min. $")}
-          {num("gapMin", "Écart fournisseur / Amazon min. %", "(prix Amazon − prix fournisseur) / prix Amazon")}
-          {num("buyBoxVariationMax", "Variation Buy Box max. %", "Buy Box actuelle vs sa moyenne")}
-          {num("priceStabilityMax", "Stabilité du prix max. %", "(BB la plus haute − la plus basse) / moyenne, sur la période")}
-          <Field label="Marques exclues" hint="Séparées par des virgules (Keepa ne sait pas exclure une marque)">
+          {num("gapMin", "Écart fournisseur / Amazon min. %")}
+          {num("buyBoxVariationMax", "Variation Buy Box max. %")}
+          {num("priceStabilityMax", "Stabilité du prix max. %")}
+          <Field label="Marques exclues">
             <input
               key={s.excludedBrands.join(",")}
               className="field py-1.5"
@@ -167,14 +261,14 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
             <thead>
               <tr>
                 <th>Active</th>
-                <th>Catégorie Keepa (Amazon.ca)</th>
-                <th>ID Keepa</th>
-                <th>Rank max</th>
-                <th>Prix min</th>
-                <th>Prix max</th>
-                <th>Vend. min</th>
-                <th>Vend. max</th>
-                <th>Ventes min</th>
+                <Th>Catégorie Keepa (Amazon.ca)</Th>
+                <Th>ID Keepa</Th>
+                <Th>Rank max</Th>
+                <Th>Prix min</Th>
+                <Th>Prix max</Th>
+                <Th>Vend. min</Th>
+                <Th>Vend. max</Th>
+                <Th>Ventes min</Th>
                 <th />
               </tr>
             </thead>
@@ -232,8 +326,8 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
               <tr>
                 <th>Actif</th>
                 <th>Nom</th>
-                <th>Adresse de recherche ({"{q}"} = UPC, modèle ou titre)</th>
-                <th>Catégories (vide = toutes)</th>
+                <Th help={HELP["Adresse de recherche"]}>Adresse de recherche</Th>
+                <Th>Catégories (vide = toutes)</Th>
                 <th />
               </tr>
             </thead>
