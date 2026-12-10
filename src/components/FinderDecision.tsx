@@ -28,13 +28,20 @@ const CHECKS = [
 export function FinderDecision({ candidates, settings, tax, initialStatus, initialAsin }: { candidates: CandidateView[]; settings: FinderSettings; tax: TaxConfig; initialStatus?: string; initialAsin?: string }) {
   const [filter, setFilter] = useState<StatusFilter>((STATUSES as readonly string[]).includes(initialStatus ?? "") ? (initialStatus as StatusFilter) : initialAsin ? "ALL" : "TODO");
   const [query, setQuery] = useState(initialAsin ?? "");
+  const [category, setCategory] = useState("");
+  const categories = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of candidates) if (c.categoryId) m.set(c.categoryId, c.category ?? c.categoryId);
+    return [...m].sort((a, b) => a[1].localeCompare(b[1], "fr"));
+  }, [candidates]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return candidates.filter((c) => {
+      if (category && c.categoryId !== category) return false;
       const okStatus = filter === "ALL" ? true : filter === "TODO" ? ["TO_SOURCE", "TO_VERIFY", "QUALIFIED"].includes(c.status) : c.status === filter;
       return okStatus && (!q || c.asin.toLowerCase().includes(q) || (c.data.title ?? "").toLowerCase().includes(q) || (c.data.brand ?? "").toLowerCase().includes(q));
     });
-  }, [candidates, filter, query]);
+  }, [candidates, filter, query, category]);
   const [selected, setSelected] = useState<string | null>(initialAsin ? (candidates.find((c) => c.asin === initialAsin.toUpperCase())?.id ?? null) : null);
   const current = candidates.find((c) => c.id === selected) ?? shown[0] ?? null;
   // Le lead affiché reste sélectionné après un enregistrement (même si la liste change d'ordre)
@@ -64,7 +71,15 @@ export function FinderDecision({ candidates, settings, tax, initialStatus, initi
             {FILTER_LABEL[s]} <span className="tabular-nums opacity-80">{counts[s] ?? 0}</span>
           </button>
         ))}
-        <input className="field ml-auto max-w-xs py-1.5" placeholder="ASIN, titre, marque…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Rechercher" />
+        <select className="field ml-auto w-auto py-1.5" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie">
+          <option value="">Toutes les catégories</option>
+          {categories.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <input className="field max-w-xs py-1.5" placeholder="ASIN, titre, marque…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Rechercher" />
       </div>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         <div className="max-h-[75vh] overflow-auto rounded-md border border-line bg-surface">
