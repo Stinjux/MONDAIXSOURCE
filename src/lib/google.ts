@@ -1,4 +1,5 @@
 import { google } from "googleapis";
+import { FINDER_SHEET_TAB } from "./finder";
 import type { SheetSource } from "./normalize";
 
 /** Sheets lues : LEADS, OUT OF STOCK et COMMANDES (commandes passées chez les fournisseurs) */
@@ -73,7 +74,9 @@ export function resolveRange(range: string, tabs: string[]): string | null {
   const wanted = bang >= 0 ? range.slice(0, bang).replace(/^'(.*)'$/, "$1").replace(/''/g, "'") : "";
   const match = wanted ? tabs.find((t) => looseName(t) === looseName(wanted)) : undefined;
   if (match) return `${quoteTab(match)}!${cols}`;
-  if (tabs.length === 1) return `${quoteTab(tabs[0])}!${cols}`;
+  // L'onglet KEEPA SOURCING est créé par l'app (Keepa Product Finder) : il ne compte pas dans le choix de l'onglet unique
+  const own = tabs.filter((t) => looseName(t) !== looseName(FINDER_SHEET_TAB));
+  if (own.length === 1) return `${quoteTab(own[0])}!${cols}`;
   return null;
 }
 
@@ -115,7 +118,7 @@ export async function readSheet(source: SheetName): Promise<string[][]> {
       const rangeVar = `${PREFIX[source]}_SHEET_RANGE`;
       throw new Error(
         `Onglet introuvable pour ${source} (« ${range} »). Onglets de ce fichier : ${tabs.map((t) => `« ${t} »`).join(", ")}. ` +
-          `Mettez par exemple ${rangeVar} = ${quoteTab(tabs[0] ?? "Feuille 1")}!${cols}`,
+          `Mettez par exemple ${rangeVar} = ${quoteTab(tabs.find((t) => looseName(t) !== looseName(FINDER_SHEET_TAB)) ?? "Feuille 1")}!${cols}`,
       );
     }
     throw e;

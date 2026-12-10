@@ -106,4 +106,7 @@ test("plage : onglet corrigé automatiquement si sans ambiguïté", async () => 
   assert.equal(resolveRange("'OUT OF STOCK'!A:P", ["Rupture-Écoulé"]), "'Rupture-Écoulé'!A:P"); // onglet unique
   assert.equal(resolveRange("LEADS!A:J", ["Feuille 1", "Feuille 2"]), null); // ambigu : on ne devine pas
   assert.equal(resolveRange("A:J", ["Feuille 1"]), "'Feuille 1'!A:J");
+  // L'onglet KEEPA SOURCING ajouté par l'app ne rend pas le choix ambigu
+  assert.equal(resolveRange("LEADS!A:J", ["Feuille 1", "KEEPA SOURCING"]), "'Feuille 1'!A:J");
+  assert.equal(resolveRange("LEADS!A:J", ["Feuille 1", "Feuille 2", "KEEPA SOURCING"]), null);
 });
