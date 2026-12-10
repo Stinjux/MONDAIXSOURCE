@@ -74,9 +74,9 @@ test("Vendeurs : priorité 2–10, puis 11–15 ; plafond hebdomadaire", () => {
   assert.deepEqual(sellerRanges(S, cat, true), [[2, 10]]);
   assert.deepEqual(sellerRanges(S, cat, false), [[11, 15]]);
   assert.deepEqual(sellerRanges({ ...S, sellersMin: 1 }, cat, false), [[1, 1], [11, 15]]);
-  assert.equal(weeklyRoom(S, true, 120), 30, "les prioritaires vont jusqu'à 150");
-  assert.equal(weeklyRoom(S, false, 120), 0, "les autres s'arrêtent à 100");
-  assert.equal(weeklyRoom(S, false, 60), 40);
+  assert.equal(weeklyRoom(S, 120), 30, "tous les produits vont jusqu'à 150");
+  assert.equal(weeklyRoom(S, 150), 0, "150 atteint : place à la vérification");
+  assert.equal(weeklyRoom(S, 60), 90);
 });
 
 test("Catégories : identifiants lus chez Keepa, jamais devinés", () => {

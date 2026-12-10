@@ -4,6 +4,7 @@
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
+import { NO_TAX } from "../src/lib/profit";
 
 const url = process.env.TEST_DATABASE_URL;
 const skip = !url ? "TEST_DATABASE_URL non défini" : !/test/i.test(new URL(url).pathname) ? "le nom de la base doit contenir « test »" : false;
@@ -553,6 +554,24 @@ test("Keepa Product Finder : recherche reprenable, doublons écartés, statuts, 
     // Rien n'est jamais supprimé
     assert.equal(await db.finderCandidate.count({ where: { asin: { in: cands.map((c) => c.asin) } } }), 5);
     assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: "B0K0000002" } })).status, "REJECTED");
+
+    // Vérification : les leads Finder encore actifs (pas rejetés, pas devenus des leads MondaixSource) sont revérifiés
+    // tous les recheckDays jours, et l'évolution va dans l'historique
+    const later = new Date(NOW.getTime() + 8 * 86_400_000);
+    const vSettings = await finder.getFinderSettings(db);
+    const due = await db.finderCandidate.findMany({ where: { status: { in: ["TO_SOURCE", "TO_VERIFY", "QUALIFIED"] }, manualReject: false, asin: { not: "B0K0000001" } } });
+    assert.ok(due.length > 0);
+    await db.finderCandidate.update({ where: { id: due[0].id }, data: { buyBox: 35 } });
+    const k3 = fakeFinderKeepa(1000);
+    const v1 = await finder.verifyCandidates(db, vSettings, NO_TAX, later, { fetch: k3.impl });
+    assert.equal(v1.checked, due.length);
+    assert.ok(!k3.productAsked.flat().includes("B0K0000001"), "un lead devenu lead MondaixSource est suivi par la mise à jour quotidienne");
+    assert.ok(!k3.productAsked.flat().includes("B0K0000002"), "un lead rejeté n'est pas revérifié");
+    for (const c of await db.finderCandidate.findMany({ where: { id: { in: due.map((d) => d.id) } } })) assert.equal(c.lastCheckedAt?.getTime(), later.getTime());
+    const check = await db.finderEvent.findFirstOrThrow({ where: { kind: "CHECK", asin: due[0].asin } });
+    assert.deepEqual((check.detail as { changes: Record<string, unknown> }).changes.buyBox, [35, 40]);
+    assert.equal((await finder.verifyCandidates(db, vSettings, NO_TAX, new Date(later.getTime() + 86_400_000), { fetch: k3.impl })).checked, 0, "pas avant recheckDays jours");
+    assert.equal((await finder.verifyCandidates(db, vSettings, NO_TAX, new Date(later.getTime() + 8 * 86_400_000), { fetch: fakeFinderKeepa(2).impl })).checked, 0, "sans jetons : rien, suite plus tard");
   } finally {
     if (saved === undefined) delete process.env.KEEPA_API_KEY;
     else process.env.KEEPA_API_KEY = saved;

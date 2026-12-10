@@ -9,7 +9,7 @@ export const metadata = { title: "Historique Keepa Product Finder" };
 export const dynamic = "force-dynamic";
 
 const RUN_STATUS: Record<string, string> = { RUNNING: "En cours", SUCCESS: "Terminée", FAILED: "Échec", STOPPED: "Arrêtée" };
-const KINDS = { ALL: "Tous", FOUND: "Trouvés", DUPLICATE: "Doublons", STATUS: "Statuts", SHEET: "Sheet", ERROR: "Erreurs", SETTINGS: "Paramètres" } as const;
+const KINDS = { ALL: "Tous", FOUND: "Trouvés", DUPLICATE: "Doublons", STATUS: "Statuts", SHEET: "Sheet", ERROR: "Erreurs", SETTINGS: "Paramètres", CHECK: "Vérifications" } as const;
 type Kind = keyof typeof KINDS;
 const who = (a: string | null) => (a === "partner" ? "partenaire" : a ? "propriétaire" : "automatique");
 
@@ -26,6 +26,12 @@ function describe(kind: string, detail: Record<string, unknown> | null) {
       return d.action === "APPEND" ? `${d.count} ligne(s) ajoutée(s) à KEEPA SOURCING${d.firstRow ? ` à partir de la ligne ${d.firstRow}` : ""}` : d.action === "STATUS" ? `${d.count} statut(s) mis à jour dans la Sheet` : `ligne(s) retirée(s) de l'onglet, non recréée(s) : ${(d.asins as string[] | undefined)?.join(", ") ?? ""}`;
     case "ERROR":
       return String(d.message ?? "erreur");
+    case "CHECK": {
+      const label: Record<string, string> = { buyBox: "Buy Box", newOffers: "vendeurs", fbaOffers: "vendeurs FBA", monthlySold: "ventes / mois", salesRank: "Sales Rank", amazonSelling: "Amazon vendeur" };
+      const show = (v: unknown) => (v == null ? "—" : typeof v === "boolean" ? (v ? "oui" : "non") : typeof v === "number" ? v.toLocaleString("fr-CA") : String(v));
+      const changes = (d.changes ?? {}) as Record<string, [unknown, unknown]>;
+      return `revérifié : ${Object.entries(changes).map(([k, [a, b]]) => `${label[k] ?? k} ${show(a)} → ${show(b)}`).join(" · ")}`;
+    }
     case "SETTINGS":
       return d.categoriesResolved ? `identifiants de catégories lus chez Keepa : ${(d.categoriesResolved as { name: string; keepaId: number }[]).map((c) => `${c.name} (${c.keepaId})`).join(", ")}` : `paramètres enregistrés (automatisation ${d.enabled ? "activée" : "désactivée"})`;
     default:

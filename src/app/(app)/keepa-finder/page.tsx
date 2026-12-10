@@ -20,7 +20,7 @@ export default async function FinderDashboard() {
       <PageHeader
         eyebrow="Keepa Product Finder"
         title="Tableau de bord"
-        description={`Recherche de leads Amazon.ca par Keepa, ${s.schedule.frequency === "WEEKLY" ? `chaque ${WEEKDAYS[s.schedule.weekday]}` : "chaque jour"} à ${s.schedule.hour} h (heure de Montréal). Objectif ${s.weeklyTarget} leads par semaine, jusqu'à ${s.weeklyMax} pour les produits de ${s.prioritySellersMin} à ${s.prioritySellersMax} vendeurs. Les critères ne sont jamais assouplis pour atteindre l'objectif.`}
+        description={`Recherche de leads Amazon.ca par Keepa, ${s.schedule.frequency === "WEEKLY" ? `chaque ${WEEKDAYS[s.schedule.weekday]}` : "chaque jour"} à ${s.schedule.hour} h (heure de Montréal). Jusqu'à ${s.weeklyMax} leads par semaine selon vos paramètres (produits de ${s.prioritySellersMin} à ${s.prioritySellersMax} vendeurs cherchés en premier), puis vérification : les leads du Finder sont revérifiés tous les ${s.recheckDays} jours, puis les leads de MondaixSource. Les critères ne sont jamais assouplis.`}
         actions={<FinderControls running={!!d.active} enabled={s.enabled} configured={d.configured} />}
       />
 
@@ -40,9 +40,9 @@ export default async function FinderDashboard() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi
           label="Leads cette semaine"
-          value={`${d.weekLeads} / ${s.weeklyTarget}`}
+          value={`${d.weekLeads} / ${s.weeklyMax}`}
           icon={<Sparkles size={16} />}
-          hint={<Progress value={d.weekLeads} max={s.weeklyTarget} label="Objectif hebdomadaire" className="mt-1" />}
+          hint={<Progress value={d.weekLeads} max={s.weeklyMax} label={d.weekLeads >= s.weeklyMax ? "Atteint : vérification en cours" : "Leads de la semaine"} className="mt-1" />}
         />
         <Kpi label="Qualifiés" value={d.weekCounts.QUALIFIED ?? 0} tone="good" icon={<CheckCircle2 size={16} />} hint={`${d.weekCounts.TO_SOURCE ?? 0} à sourcer · ${d.weekCounts.TO_VERIFY ?? 0} à vérifier`} />
         <Kpi label="Doublons exclus" value={d.weekDuplicates} icon={<Copy size={16} />} hint={`${d.weekFound} produits détectés par Keepa cette semaine`} />

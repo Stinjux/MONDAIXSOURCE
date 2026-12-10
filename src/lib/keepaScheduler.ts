@@ -2,7 +2,9 @@
 // Aucun service Railway supplémentaire n'est nécessaire. Le verrou en base empêche deux passages
 // simultanés (plusieurs instances, ou la tâche planifiée facultative keepa:cron en plus).
 // Keepa Product Finder passe en premier : tant qu'une recherche est en cours, les jetons lui sont
-// réservés et la mise à jour quotidienne des leads attend.
+// réservés et la mise à jour quotidienne des leads attend. Une fois la recherche de la semaine terminée
+// (plafond de leads atteint), vérification : les leads du Finder d'abord, puis les leads MondaixSource
+// et Keepa Alert avec les jetons restants.
 import { runKeepa } from "./keepaSync";
 import { activeFinderRun, stepFinder } from "./finderSync";
 
@@ -15,7 +17,7 @@ export function startKeepaScheduler() {
     if (!process.env.KEEPA_API_KEY?.trim()) return;
     try {
       const f = await stepFinder();
-      if (f.status !== "IDLE" && f.status !== "SKIPPED") console.log(`[finder] ${f.status}${f.message ? ` · ${f.message}` : ""}`);
+      if ((f.status !== "IDLE" && f.status !== "SKIPPED") || (f.status === "IDLE" && f.message)) console.log(`[finder] ${f.status}${f.message ? ` · ${f.message}` : ""}`);
       if (f.status === "SKIPPED" && /déjà en cours/.test(f.message ?? "")) return;
       if (await activeFinderRun()) return;
     } catch (e) {

@@ -28,8 +28,9 @@ const HELP: Record<string, string> = {
   Fréquence: "Une recherche par semaine ou chaque jour. L'objectif de leads reste compté par semaine.",
   Jour: "Jour de la recherche automatique (quand la fréquence est « chaque semaine »).",
   "Heure (Montréal)": "Heure de Montréal à laquelle la recherche automatique démarre.",
-  "Objectif de leads / semaine": "Nombre de nouveaux leads visés par semaine. Les critères ne sont jamais assouplis pour l'atteindre : s'il n'y a pas assez de bons produits, il y aura moins de leads.",
-  "Plafond / semaine": "Maximum absolu par semaine. Entre l'objectif et le plafond, seuls les produits au nombre de vendeurs prioritaire sont encore ajoutés.",
+  "Objectif de leads / semaine": "Objectif minimum : si la recherche se termine sous ce nombre, l'historique le signale. Les critères ne sont jamais assouplis pour l'atteindre : s'il n'y a pas assez de bons produits, il y aura moins de leads.",
+  "Leads / semaine, puis vérification": "Nombre de leads cherchés chaque semaine, pour tous les produits qui respectent vos paramètres. Une fois atteint (ou la recherche épuisée), la recherche s'arrête et les jetons Keepa passent à la vérification : d'abord les leads du Finder, puis les leads de MondaixSource et Keepa Alert.",
+  "Revérifier les leads Finder (jours)": "Pendant la vérification, chaque lead du Finder encore actif (pas rejeté, pas encore dans vos leads MondaixSource) est relu chez Keepa au plus une fois par période : prix, vendeurs, ventes, Amazon. Son statut et la colonne « Dernière vérification » de KEEPA SOURCING sont mis à jour, et les changements vont dans l'historique.",
   "Vendeurs prioritaires : de": "Les produits qui ont entre ce nombre et le suivant de vendeurs sont cherchés en premier (moins de concurrence pour la Buy Box).",
   "… à": "Nombre maximum de vendeurs des produits prioritaires.",
   "Budget de jetons par recherche": "Jetons Keepa qu'une recherche peut utiliser au maximum ; elle s'arrête une fois le budget atteint. Avec environ 1 jeton par minute, 1 500 jetons ≈ une journée.",
@@ -186,7 +187,8 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
             </select>
           </Field>
           {num("weeklyTarget", "Objectif de leads / semaine")}
-          {num("weeklyMax", "Plafond / semaine")}
+          {num("weeklyMax", "Leads / semaine, puis vérification")}
+          {num("recheckDays", "Revérifier les leads Finder (jours)")}
           {num("prioritySellersMin", "Vendeurs prioritaires : de")}
           {num("prioritySellersMax", "… à")}
           {num("tokenBudget", "Budget de jetons par recherche")}
