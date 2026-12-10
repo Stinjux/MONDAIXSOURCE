@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/ui";
 import { FinderDecision } from "@/components/FinderDecision";
 import { loadCandidates } from "@/lib/finderQueries";
-import { getFinderSettings } from "@/lib/finderSync";
+import { getFinderSettings, syncSuppliersFromLeads } from "@/lib/finderSync";
 import { getTaxConfig } from "@/lib/settings";
 
 export const metadata = { title: "Buy Keepa Decision" };
@@ -9,6 +9,8 @@ export const dynamic = "force-dynamic";
 
 export default async function BuyKeepaDecisionPage({ searchParams }: { searchParams: Promise<{ status?: string; asin?: string }> }) {
   const sp = await searchParams;
+  // Nouveaux commerces des liens fournisseurs de MondaixSource ajoutés à la liste
+  await syncSuppliersFromLeads().catch(() => undefined);
   const settings = await getFinderSettings();
   const [candidates, tax] = await Promise.all([loadCandidates(settings), getTaxConfig()]);
   return (

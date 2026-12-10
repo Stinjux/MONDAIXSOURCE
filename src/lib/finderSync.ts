@@ -23,7 +23,8 @@ import {
   finderSheetRow, lastSlot, parseFinderProduct, parseKeepaCategories, resolveCategoryIds, splitDuplicates, STATUS_LABELS, stepSeries, weeklyRoom,
   type CandidateData, type DuplicatePlace, type FinderProduct, type FinderStatus, type KeepaCategory,
 } from "./finder";
-import { FINDER_SETTINGS_KEY, parseFinderSettings, type FinderSettings } from "./finderSettings";
+import { FINDER_SETTINGS_KEY, MAX_SUPPLIERS, mergeLeadSuppliers, parseFinderSettings, type FinderSettings } from "./finderSettings";
+import { storeDomain, storeName } from "./stores";
 import { DEFAULT_TAX, type TaxConfig, type TaxMode } from "./profit";
 import type { FinderSheetClient } from "./finderSheet";
 
@@ -75,6 +76,30 @@ async function acquireLock(db: Db): Promise<boolean> {
 }
 async function releaseLock(db: Db) {
   await db.$executeRaw`UPDATE "AppSetting" SET "updatedAt" = to_timestamp(0) WHERE "key" = ${LOCK_KEY}`;
+}
+
+// --- Fournisseurs : chaque commerce des liens fournisseurs de MondaixSource rejoint la liste ---
+
+/** Ajoute à la liste des fournisseurs du Finder les commerces des liens fournisseurs (Sheets) qui n'y sont pas encore.
+ *  Ne modifie que les paramètres du Finder (rien dans les leads). */
+export async function syncSuppliersFromLeads(db: Db = defaultDb): Promise<{ added: string[]; full: boolean }> {
+  const settings = await getFinderSettings(db);
+  if (!settings.autoSuppliers) return { added: [], full: false };
+  const offers = await db.supplierOffer.findMany({ select: { supplierUrl: true, supplierKey: true, supplierName: true } });
+  const stores = new Map<string, { domain: string; name: string; count: number }>();
+  for (const o of offers) {
+    const domain = storeDomain(o);
+    if (!domain) continue;
+    const cur = stores.get(domain);
+    if (cur) cur.count++;
+    else stores.set(domain, { domain, name: storeName(o), count: 1 });
+  }
+  const r = mergeLeadSuppliers(settings, [...stores.values()]);
+  if (!r.added.length) return { added: [], full: r.full };
+  const value = JSON.parse(JSON.stringify(r.settings));
+  await db.appSetting.upsert({ where: { key: FINDER_SETTINGS_KEY }, create: { key: FINDER_SETTINGS_KEY, value }, update: { value } });
+  await db.finderEvent.create({ data: { kind: "SETTINGS", detail: { suppliersAdded: r.added.map((x) => x.name), full: r.full, max: MAX_SUPPLIERS } } });
+  return { added: r.added.map((x) => x.name), full: r.full };
 }
 
 // --- Liste des catégories Amazon.ca (pour le menu déroulant des paramètres) ---
@@ -177,6 +202,7 @@ export async function stepFinder(opts: FinderOptions = {}): Promise<FinderStepRe
   if (!keepaKey()) return { status: "SKIPPED", message: "KEEPA_API_KEY n'est pas configurée" };
   if (!(await acquireLock(db))) return { status: "SKIPPED", message: "Un passage Keepa Product Finder est déjà en cours" };
   try {
+    await syncSuppliersFromLeads(db).catch((e) => console.error("[finder] fournisseurs :", e instanceof Error ? e.message : e));
     const settings = await getFinderSettings(db);
     const tax = await loadTax(db);
     let result: FinderStepResult = { status: "IDLE" };

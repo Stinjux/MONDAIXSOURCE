@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, RefreshCw, Save, Search, Trash2 } from "lucide-react";
 import { findAmazonCategories, reloadAmazonCategories, saveFinderSettingsAction } from "@/app/(app)/keepa-finder/actions";
-import { WEEKDAYS, type FinderCategory, type FinderSettings, type FinderSupplier } from "@/lib/finderSettings";
+import { MAX_SUPPLIERS, WEEKDAYS, supplierDomain, type FinderCategory, type FinderSettings, type FinderSupplier } from "@/lib/finderSettings";
 import { Card, cn } from "./ui";
 
 type NumKey = { [K in keyof FinderSettings]: FinderSettings[K] extends number | null ? K : never }[keyof FinderSettings];
@@ -64,6 +64,7 @@ const HELP: Record<string, string> = {
   "Vend. min": "Nombre minimum de vendeurs pour cette catégorie seulement. « général » = le réglage général.",
   "Vend. max": "Nombre maximum de vendeurs pour cette catégorie seulement. « général » = le réglage général.",
   "Ventes min": "Ventes / mois minimum pour cette catégorie seulement. « général » = le réglage général.",
+  "Ajout automatique": "Chaque commerce présent dans un lien fournisseur de vos Sheets (LEADS, OUT OF STOCK) rejoint cette liste, au plus tard 15 minutes après la synchronisation. Recherche par la page du commerce si elle est connue, sinon par Google limité à son site. Jamais Amazon ; un commerce retiré à la main n'est pas rajouté. Maximum 300 fournisseurs.",
   "Adresse de recherche": "Page de recherche du fournisseur. {q} est remplacé par l'UPC, le modèle ou le titre du produit.",
   "Catégories (vide = toutes)": "Catégories où ce fournisseur est proposé. Ctrl (ou Cmd) + clic pour en choisir plusieurs ; aucune = toutes.",
 };
@@ -312,14 +313,34 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
       </Card>
 
       <Card
-        title="Fournisseurs"
+        title={`Fournisseurs (${s.suppliers.length} / ${MAX_SUPPLIERS})`}
         padded={false}
         action={
-          <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={() => set("suppliers", [...s.suppliers, { id: newId("sup"), name: "", searchUrl: "https://", categories: [], enabled: true }])}>
+          <button
+            type="button"
+            className="btn-ghost px-2.5 py-1 text-xs"
+            disabled={s.suppliers.length >= MAX_SUPPLIERS}
+            onClick={() => set("suppliers", [...s.suppliers, { id: newId("sup"), name: "", searchUrl: "https://", categories: [], enabled: true }])}
+          >
             <Plus size={13} /> Ajouter
           </button>
         }
       >
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-2 text-xs text-ink-2">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={s.autoSuppliers} onChange={(e) => set("autoSuppliers", e.target.checked)} />
+            Ajouter automatiquement chaque commerce des liens fournisseurs de MondaixSource
+            <Help text={HELP["Ajout automatique"]} />
+          </label>
+          {s.ignoredSupplierDomains.length > 0 && (
+            <span>
+              {s.ignoredSupplierDomains.length} commerce(s) retiré(s) à la main, jamais rajouté(s){" "}
+              <button type="button" className="link" onClick={() => set("ignoredSupplierDomains", [])} title={s.ignoredSupplierDomains.join(", ")}>
+                les autoriser de nouveau
+              </button>
+            </span>
+          )}
+        </div>
         <div className="overflow-x-auto">
           <table className="table-base">
             <thead>
@@ -339,6 +360,7 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
                   </td>
                   <td>
                     <input className="field w-40 py-1" value={sup.name} onChange={(e) => setSup(i, { name: e.target.value })} />
+                    {sup.auto && <span className="ml-1.5 rounded-sm border border-accent/30 px-1 text-[10px] text-accent" title="Ajouté depuis un lien fournisseur de MondaixSource">auto</span>}
                   </td>
                   <td>
                     <input className="field w-[420px] py-1 font-mono text-xs" value={sup.searchUrl} onChange={(e) => setSup(i, { searchUrl: e.target.value })} />
@@ -358,7 +380,15 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
                     </select>
                   </td>
                   <td>
-                    <button type="button" className="btn-ghost px-2 py-1" title="Retirer ce fournisseur" onClick={() => set("suppliers", s.suppliers.filter((_, j) => j !== i))}>
+                    <button type="button" className="btn-ghost px-2 py-1" title="Retirer ce fournisseur" onClick={() => {
+                        // Un commerce retiré n'est jamais rajouté automatiquement
+                        const domain = supplierDomain(sup);
+                        setS((p) => ({
+                          ...p,
+                          suppliers: p.suppliers.filter((_, j) => j !== i),
+                          ignoredSupplierDomains: domain && !p.ignoredSupplierDomains.includes(domain) ? [...p.ignoredSupplierDomains, domain] : p.ignoredSupplierDomains,
+                        }));
+                      }}>
                       <Trash2 size={13} />
                     </button>
                   </td>

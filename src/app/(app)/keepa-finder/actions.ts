@@ -60,7 +60,7 @@ export async function setFinderEnabled(enabled: boolean): Promise<Result> {
 export async function saveFinderSettingsAction(value: unknown): Promise<Result> {
   try {
     const actor = await guard();
-    if (!value || typeof value !== "object" || JSON.stringify(value).length > 100_000) return { ok: false, error: "Réglages invalides" };
+    if (!value || typeof value !== "object" || JSON.stringify(value).length > 400_000) return { ok: false, error: "Réglages invalides" };
     const { saveFinderSettings } = await import("@/lib/finderSync");
     await saveFinderSettings(value, actor);
     refresh();
