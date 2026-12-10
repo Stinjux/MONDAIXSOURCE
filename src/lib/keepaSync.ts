@@ -25,12 +25,15 @@ export const KEEPA_STATUS_KEY = "keepa.status";
 export const REJECTED_EVERY_DAYS = 7;
 
 /**
- * Priorité de vérification : 1 = leads validés (chaque jour), 2 = autres leads actifs (chaque jour),
- * 3 = rejetés et achetés (une fois par semaine). Les jetons vont d'abord au niveau 1.
+ * Priorité de vérification : 0 = leads jamais analysés (nouveaux leads ajoutés, passent avant tout, même avant la
+ * recherche Keepa Product Finder), 1 = leads validés (chaque jour), 2 = autres leads actifs (chaque jour),
+ * 3 = rejetés et achetés (une fois par semaine). Les jetons vont d'abord au niveau 0, puis 1, etc.
  */
-export type KeepaTier = 1 | 2 | 3;
-export function leadTier(reviewStatus: string, purchased: boolean): KeepaTier {
+export type KeepaTier = 0 | 1 | 2 | 3;
+export const KEEPA_TIERS: KeepaTier[] = [0, 1, 2, 3];
+export function leadTier(reviewStatus: string, purchased: boolean, neverChecked = false): KeepaTier {
   if (purchased || reviewStatus === "REJECTED") return 3;
+  if (neverChecked) return 0;
   return reviewStatus === "VALIDATED" ? 1 : 2;
 }
 
@@ -112,7 +115,7 @@ async function runKeepaInner(opts: KeepaRunOptions): Promise<KeepaRunResult> {
   let runId: string | undefined;
   const result: KeepaRunResult = { status: "SUCCESS", ...empty };
   try {
-    // Tous les leads : validés d'abord, puis les autres actifs (chaque jour), puis rejetés et achetés (chaque semaine),
+    // Tous les leads : jamais analysés, puis validés, puis les autres actifs (chaque jour), puis rejetés et achetés (chaque semaine),
     // ou seulement ceux demandés / ceux d'un niveau de priorité
     const purchased = new Set(
       (await db.purchaseItem.findMany({ where: { purchase: { cancelledAt: null } }, select: { asin: true } })).map((i) => i.asin),
@@ -121,8 +124,8 @@ async function runKeepaInner(opts: KeepaRunOptions): Promise<KeepaRunResult> {
       where: opts.asins ? { asin: { in: opts.asins } } : undefined,
       select: { id: true, asin: true, keepaCheckedAt: true, firstSeenAt: true, reviewStatus: true },
     });
-    const tierOf = (p: (typeof candidates)[number]) => leadTier(p.reviewStatus, purchased.has(p.asin));
-    const tiers = ([1, 2, 3] as KeepaTier[]).filter((t) => !opts.tier || t === opts.tier);
+    const tierOf = (p: (typeof candidates)[number]) => leadTier(p.reviewStatus, purchased.has(p.asin), !p.keepaCheckedAt);
+    const tiers = KEEPA_TIERS.filter((t) => opts.tier === undefined || t === opts.tier);
     const due = opts.asins
       ? candidates
       : tiers.flatMap((t) => dueOrder(candidates.filter((p) => tierOf(p) === t), now, t === 3 ? REJECTED_EVERY_DAYS : 1));

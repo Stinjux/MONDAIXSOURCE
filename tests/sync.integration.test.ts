@@ -361,7 +361,10 @@ test("Keepa : leads actifs mis à jour selon les jetons, jamais deux fois le mê
   try {
     // Un lead validé passe en premier ; un lead rejeté ou acheté passe après les actifs (une fois par semaine)
     await db.product.update({ where: { asin: "B0EEEEEEEE" }, data: { reviewStatus: "REJECTED" } });
-    await db.product.update({ where: { asin: "B0DDDDDDDD" }, data: { reviewStatus: "VALIDATED" } });
+    // Jamais analysé (B) avant tout, puis validé (D), puis les autres (A)
+    const twoDaysAgo = new Date(NOW.getTime() - 2 * 86_400_000);
+    await db.product.update({ where: { asin: "B0DDDDDDDD" }, data: { reviewStatus: "VALIDATED", keepaCheckedAt: twoDaysAgo } });
+    await db.product.update({ where: { asin: "B0AAAAAAAA" }, data: { keepaCheckedAt: twoDaysAgo } });
     await db.purchase.create({ data: { totalCost: 20, totalUnits: 1, items: { create: [{ asin: "B0FFFFFFFF", name: "F", quantity: 1, unitCost: 20 }] } } });
     // 7 jetons : 2 leads seulement (3 jetons chacun)
     const k1 = fakeKeepa(7);
@@ -369,7 +372,7 @@ test("Keepa : leads actifs mis à jour selon les jetons, jamais deux fois le mê
     assert.equal(r1.status, "SUCCESS");
     assert.deepEqual([r1.requested, r1.updated + r1.noData], [2, 2]);
     assert.match(r1.message ?? "", /au prochain passage/);
-    assert.ok(k1.asked.flat().includes("B0DDDDDDDD"), "le lead validé passe en premier");
+    assert.deepEqual(k1.asked.flat(), ["B0BBBBBBBB", "B0DDDDDDDD"], "jamais analysé, puis validé");
     // Seulement le niveau des rejetés et achetés
     assert.equal((await keepaSync.runKeepa({ db, fetch: fakeKeepa(0).impl, now: NOW, trigger: "TEST", tier: 1 })).status, "SKIPPED", "plus aucun validé à faire aujourd'hui");
     // Assez de jetons : le reste, rejeté et acheté compris ; D n'a pas de données chez Keepa

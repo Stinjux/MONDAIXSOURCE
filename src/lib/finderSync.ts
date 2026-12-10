@@ -304,8 +304,9 @@ async function advance(db: Db, runId: string, settings: FinderSettings, tax: Tax
     }
 
     for (let i = 0; i < 200 && Date.now() < deadline; i++) {
-      // a) Enrichir les nouveaux ASIN (seulement eux : les doublons ont été écartés avant)
-      const pending = await db.finderCandidate.findMany({ where: { runId, enrichedAt: null, manualReject: false }, select: { id: true, asin: true }, orderBy: { foundAt: "asc" }, take: KEEPA_MAX_ASINS });
+      // a) Analyser les nouveaux ASIN avant de chercher plus (seulement eux : les doublons ont été écartés avant),
+      //    y compris ceux restés sans analyse d'une recherche précédente (arrêtée avant de les analyser)
+      const pending = await db.finderCandidate.findMany({ where: { enrichedAt: null, manualReject: false }, select: { id: true, asin: true }, orderBy: { foundAt: "asc" }, take: KEEPA_MAX_ASINS });
       if (pending.length) {
         if (budgetLeft() < productCost) {
           finished = { status: "STOPPED", message: `Budget de ${snapshot.tokenBudget} jetons atteint` };
@@ -428,10 +429,11 @@ const CANDIDATE_KEEPA_FIELDS = [
 
 /**
  * Niveau de priorité d'un lead du Finder pendant la vérification (mêmes niveaux que les leads MondaixSource) :
- * 1 = validé (correspondance vérifiée ou QUALIFIED), 2 = autre lead actif (jamais analysés en premier), 3 = écarté par les critères.
+ * 0 = jamais analysé, 1 = validé (correspondance vérifiée ou QUALIFIED), 2 = autre lead actif, 3 = écarté par les critères.
  * Les leads écartés à la main ne sont pas revérifiés.
  */
-function candidateTier(c: { status: string; matchVerified: boolean }): KeepaTier {
+function candidateTier(c: { status: string; matchVerified: boolean; enrichedAt: Date | null }): KeepaTier {
+  if (!c.enrichedAt) return 0;
   if (c.status === "REJECTED") return 3;
   return c.matchVerified || c.status === "QUALIFIED" ? 1 : 2;
 }
@@ -463,10 +465,10 @@ export async function verifyCandidates(db: Db, settings: FinderSettings, tax: Ta
     db.product.findMany({ select: { asin: true } }),
   ]);
   const inLeads = new Set(products.map((p) => p.asin.toUpperCase()));
-  // Validés d'abord, puis les autres actifs, puis les écartés (les plus anciennement vérifiés d'abord dans chaque niveau)
+  // Jamais analysés d'abord, puis validés, autres actifs, écartés (les plus anciennement vérifiés d'abord dans chaque niveau)
   const queue = candidates
-    .filter((c) => !inLeads.has(c.asin) && (!opts.tier || candidateTier(c) === opts.tier))
-    .sort((a, b) => candidateTier(a) - candidateTier(b) || (a.enrichedAt ? 1 : 0) - (b.enrichedAt ? 1 : 0))
+    .filter((c) => !inLeads.has(c.asin) && (opts.tier === undefined || candidateTier(c) === opts.tier))
+    .sort((a, b) => candidateTier(a) - candidateTier(b))
     .slice(0, 1000);
   if (!queue.length) return { checked: 0 };
   const costRow = await db.appSetting.findUnique({ where: { key: COST_KEY } });
@@ -508,12 +510,14 @@ export async function verifyCandidates(db: Db, settings: FinderSettings, tax: Ta
   return { checked };
 }
 
-/** Vérification d'un niveau de priorité (passage automatique), seulement hors recherche en cours et si le Finder est activé. */
+/** Vérification d'un niveau de priorité (passage automatique), hors recherche en cours. */
 export async function verifyFinderLeads(tier: KeepaTier, opts: FinderOptions = {}): Promise<{ checked: number; message?: string }> {
   const db = opts.db ?? defaultDb;
   if (!keepaKey()) return { checked: 0 };
   const settings = await getFinderSettings(db);
-  if (!settings.enabled || (await activeFinderRun(db))) return { checked: 0 };
+  // Les leads jamais analysés (niveau 0) le sont même si l'automatisation est coupée ; pendant une recherche,
+  // c'est elle qui les analyse avant de chercher plus
+  if ((tier !== 0 && !settings.enabled) || (await activeFinderRun(db))) return { checked: 0 };
   if (!(await acquireLock(db))) return { checked: 0 };
   try {
     return await verifyCandidates(db, settings, await loadTax(db), opts.now ?? new Date(), { ...opts, tier });
