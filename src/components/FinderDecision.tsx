@@ -136,6 +136,7 @@ function Detail({ c, settings, tax }: { c: CandidateView; settings: FinderSettin
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const [form, setForm] = useState({
     supplierName: c.data.supplierName ?? "",
     supplierUrl: c.data.supplierUrl ?? "",
@@ -246,7 +247,7 @@ function Detail({ c, settings, tax }: { c: CandidateView; settings: FinderSettin
         <h3 className="mb-1.5 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Chercher chez les fournisseurs</h3>
         {c.links.length ? (
           <ul className="space-y-1 text-sm">
-            {c.links.map((s) => (
+            {(showAll ? c.links : c.links.slice(0, 8)).map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="w-36 shrink-0 font-medium">{s.name}</span>
                 {s.links.map((l) => (
@@ -260,6 +261,11 @@ function Detail({ c, settings, tax }: { c: CandidateView; settings: FinderSettin
           </ul>
         ) : (
           <p className="text-xs text-ink-3">Aucun fournisseur actif pour cette catégorie (voir les paramètres).</p>
+        )}
+        {c.links.length > 8 && (
+          <button type="button" className="link mt-1 text-xs" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? "Afficher moins" : `Voir les ${c.links.length} fournisseurs`}
+          </button>
         )}
         <p className="mt-1 text-[11px] text-ink-3">Recherche ouverte dans votre navigateur : l'application ne lit pas les sites des fournisseurs.</p>
       </section>

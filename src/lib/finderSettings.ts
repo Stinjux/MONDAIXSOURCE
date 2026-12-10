@@ -36,7 +36,12 @@ export type FinderSupplier = {
   /** Catégories (id interne) où ce fournisseur est proposé ; vide = toutes */
   categories: string[];
   enabled: boolean;
+  /** Ajouté automatiquement depuis un lien fournisseur de MondaixSource */
+  auto?: boolean;
 };
+
+/** Nombre maximum de fournisseurs dans la liste (au-delà, l'ajout automatique s'arrête) */
+export const MAX_SUPPLIERS = 300;
 
 export type FinderSchedule = { frequency: "WEEKLY" | "DAILY"; /** 1 = lundi … 7 = dimanche */ weekday: number; hour: number };
 
@@ -86,6 +91,10 @@ export type FinderSettings = {
   excludedCategoryIds: number[];
   categories: FinderCategory[];
   suppliers: FinderSupplier[];
+  /** Ajouter à la liste chaque nouveau commerce des liens fournisseurs de MondaixSource */
+  autoSuppliers: boolean;
+  /** Commerces retirés à la main : jamais rajoutés automatiquement */
+  ignoredSupplierDomains: string[];
 };
 
 const category = (id: string, name: string, match: string): FinderCategory => ({
@@ -141,6 +150,8 @@ export const DEFAULT_FINDER_SETTINGS: FinderSettings = {
     { id: "carzilla", name: "Carzilla", searchUrl: siteSearch("carzilla.ca"), categories: ["automotive"], enabled: true },
     { id: "petmeds", name: "PetMedsDirect", searchUrl: siteSearch("petmedsdirect.ca"), categories: ["pets"], enabled: true },
   ],
+  autoSuppliers: true,
+  ignoredSupplierDomains: [],
 };
 
 // --- Lecture sûre ---
@@ -186,7 +197,7 @@ function parseSupplier(v: unknown, used: Set<string>): FinderSupplier | null {
   while (used.has(id)) id = `${id}-2`;
   used.add(id);
   const categories = Array.isArray(o.categories) ? o.categories.map((c) => text(c, 40)).filter(Boolean) : [];
-  return { id, name, searchUrl, categories, enabled: bool(o.enabled, true) };
+  return { id, name, searchUrl, categories, enabled: bool(o.enabled, true), ...(o.auto === true ? { auto: true } : {}) };
 }
 
 /** Réglages enregistrés (ou envoyés par le formulaire) → réglages complets et valides. */
@@ -201,7 +212,7 @@ export function parseFinderSettings(value: unknown): FinderSettings {
   const usedCat = new Set<string>();
   const usedSup = new Set<string>();
   const categories = Array.isArray(v.categories) ? v.categories.map((c) => parseCategory(c, usedCat)).filter((c): c is FinderCategory => !!c) : d.categories;
-  const suppliers = Array.isArray(v.suppliers) ? v.suppliers.map((c) => parseSupplier(c, usedSup)).filter((c): c is FinderSupplier => !!c) : d.suppliers;
+  const suppliers = (Array.isArray(v.suppliers) ? v.suppliers.map((c) => parseSupplier(c, usedSup)).filter((c): c is FinderSupplier => !!c) : d.suppliers).slice(0, MAX_SUPPLIERS);
   const history = Math.round(num(v.historyDays, d.historyDays, 30, 180));
   return {
     enabled: bool(v.enabled, d.enabled),
@@ -242,7 +253,61 @@ export function parseFinderSettings(value: unknown): FinderSettings {
       : d.excludedCategoryIds,
     categories,
     suppliers,
+    autoSuppliers: bool(v.autoSuppliers, d.autoSuppliers),
+    ignoredSupplierDomains: Array.isArray(v.ignoredSupplierDomains)
+      ? [...new Set(v.ignoredSupplierDomains.map((x) => text(x, 120).toLowerCase()).filter(Boolean))].slice(0, 2000)
+      : d.ignoredSupplierDomains,
   };
+}
+
+// --- Fournisseurs ajoutés depuis les liens de MondaixSource ---
+
+// Pages de recherche connues ; les autres commerces passent par une recherche Google limitée à leur site
+const KNOWN_SEARCH: Record<string, string> = {
+  "walmart.ca": "https://www.walmart.ca/en/search?q={q}",
+  "canadiantire.ca": "https://www.canadiantire.ca/en/search-results.html?q={q}",
+  "homedepot.ca": "https://www.homedepot.ca/search?q={q}",
+  "bestbuy.ca": "https://www.bestbuy.ca/en-ca/search?search={q}",
+  "costco.ca": "https://www.costco.ca/CatalogSearch?keyword={q}",
+};
+
+/** Domaine d'un fournisseur de la liste (celui de sa recherche, ou du site visé par la recherche Google). */
+export function supplierDomain(sup: Pick<FinderSupplier, "searchUrl">): string | null {
+  try {
+    const u = new URL(sup.searchUrl.replace("{q}", "x"));
+    const site = /site:([a-z0-9.-]+)/i.exec(decodeURIComponent(u.search));
+    const host = (site ? site[1] : u.hostname).toLowerCase().replace(/^www\./, "");
+    return host.includes(".") ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+const isAmazon = (domain: string) => /(^|\.)amazon\.[a-z.]+$/.test(domain) || domain === "amzn.to";
+
+/** Ajoute les commerces des liens fournisseurs (du plus utilisé au moins utilisé) qui ne sont pas encore dans la liste.
+ *  Jamais Amazon, jamais un commerce retiré à la main ; s'arrête à MAX_SUPPLIERS. */
+export function mergeLeadSuppliers(s: FinderSettings, stores: { domain: string; name: string; count: number }[]): { settings: FinderSettings; added: FinderSupplier[]; full: boolean } {
+  if (!s.autoSuppliers) return { settings: s, added: [], full: false };
+  const have = new Set(s.suppliers.map(supplierDomain).filter((d): d is string => !!d));
+  const ignored = new Set(s.ignoredSupplierDomains);
+  const used = new Set(s.suppliers.map((x) => x.id));
+  const added: FinderSupplier[] = [];
+  let full = false;
+  for (const st of [...stores].sort((a, b) => b.count - a.count || a.domain.localeCompare(b.domain))) {
+    const domain = st.domain.toLowerCase().replace(/^www\./, "");
+    if (!domain.includes(".") || have.has(domain) || ignored.has(domain) || isAmazon(domain)) continue;
+    if (s.suppliers.length + added.length >= MAX_SUPPLIERS) {
+      full = true;
+      break;
+    }
+    let id = slug(domain) || "fournisseur";
+    while (used.has(id)) id = `${id}-2`;
+    used.add(id);
+    have.add(domain);
+    added.push({ id, name: (st.name || domain).slice(0, 60), searchUrl: KNOWN_SEARCH[domain] ?? siteSearch(domain), categories: [], enabled: true, auto: true });
+  }
+  return { settings: added.length ? { ...s, suppliers: [...s.suppliers, ...added] } : s, added, full };
 }
 
 /** Critères effectifs d'une catégorie (réglages propres, sinon généraux). */

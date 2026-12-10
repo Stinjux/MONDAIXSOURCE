@@ -531,6 +531,20 @@ test("Keepa Product Finder : recherche reprenable, doublons écartés, statuts, 
     assert.equal((await db.product.findUniqueOrThrow({ where: { asin: "B0K0000001" } })).leadOrigin, "KEEPA");
     assert.equal((await db.product.findUniqueOrThrow({ where: { asin: "B0AAAAAAAA" } })).leadOrigin, null);
 
+    // Un lien fournisseur d'un nouveau commerce ajoute ce commerce à la liste des fournisseurs du Finder, une seule fois
+    await run({ LEADS: [...BASE_LEADS, lead("Produit K1", "B0K0000001", "https://www.canadiantire.ca/k1"), lead("Produit N", "B0N0000001", "https://www.boutique-nouvelle.ca/p/1")], OUT_OF_STOCK: BASE_OOS }, new Date(NOW.getTime() + 3600_000));
+    const auto1 = await finder.syncSuppliersFromLeads(db);
+    assert.equal(auto1.added.length, 1);
+    const withNew = await finder.getFinderSettings(db);
+    const added = withNew.suppliers.find((x) => x.auto && x.searchUrl.includes("boutique-nouvelle.ca"));
+    assert.ok(added, "commerce ajouté avec une recherche limitée à son site");
+    assert.equal(withNew.suppliers.filter((x) => x.id === "canadiantire").length, 1, "un commerce déjà présent n'est pas doublé");
+    assert.deepEqual((await finder.syncSuppliersFromLeads(db)).added, []);
+    // Retiré à la main : jamais rajouté
+    await finder.saveFinderSettings({ ...withNew, suppliers: withNew.suppliers.filter((x) => x !== added), ignoredSupplierDomains: ["boutique-nouvelle.ca"] }, "owner", db);
+    assert.deepEqual((await finder.syncSuppliersFromLeads(db)).added, []);
+    assert.ok(!(await finder.getFinderSettings(db)).suppliers.some((x) => x.searchUrl.includes("boutique-nouvelle.ca")));
+
     // Deux passages simultanés : un seul travaille
     await finder.startFinderRun("owner", db, new Date(NOW.getTime() + 2 * 3600_000));
     await assert.rejects(finder.startFinderRun("owner", db), /déjà en cours/);

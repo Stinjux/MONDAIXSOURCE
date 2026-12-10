@@ -4,7 +4,7 @@ import {
   evaluateCandidate, finderPlan, finderSelection, finderSheetRow, FINDER_SHEET_HEADER, lastSlot, nextSlot, parseFinderProduct,
   resolveCategoryIds, rowFromRange, sellerRanges, sourceStats, splitDuplicates, supplierLinks, weeklyRoom, type CandidateData,
 } from "../src/lib/finder";
-import { DEFAULT_FINDER_SETTINGS, parseFinderSettings, type FinderSettings } from "../src/lib/finderSettings";
+import { DEFAULT_FINDER_SETTINGS, MAX_SUPPLIERS, mergeLeadSuppliers, parseFinderSettings, supplierDomain, type FinderSettings } from "../src/lib/finderSettings";
 import { NO_TAX } from "../src/lib/profit";
 
 const arr = (vals: Record<number, number>) => Array.from({ length: 36 }, (_, i) => vals[i] ?? -1);
@@ -198,4 +198,47 @@ test("Catégories Keepa : lecture de la liste (menu déroulant)", async () => {
   const list = parseKeepaCategories({ categories: { "2": { catId: 6948389011, name: "Automotive", parent: 0 }, "1": { catId: 3006902011, name: "Tools & Home Improvement", parent: 0 }, "3": { catId: 42, name: " Wrenches ", parent: 3006902011 }, "4": { name: "sans id" } } });
   assert.deepEqual(list.map((c) => [c.name, c.root]), [["Automotive", true], ["Tools & Home Improvement", true], ["Wrenches", false]]);
   assert.deepEqual(parseKeepaCategories(null), []);
+});
+
+test("Fournisseurs : ajout automatique des commerces des liens MondaixSource", () => {
+  const d = DEFAULT_FINDER_SETTINGS;
+  assert.equal(supplierDomain(d.suppliers[0]), "canadiantire.ca");
+  assert.equal(supplierDomain(d.suppliers.find((x) => x.id === "carzilla")!), "carzilla.ca");
+
+  const r = mergeLeadSuppliers(d, [
+    { domain: "www.canadiantire.ca", name: "Canadian Tire", count: 50 }, // déjà là
+    { domain: "carzilla.ca", name: "Carzilla", count: 9 }, // déjà là (recherche Google par site)
+    { domain: "amazon.ca", name: "Amazon", count: 99 }, // jamais Amazon
+    { domain: "bestbuy.ca", name: "Best Buy", count: 3 },
+    { domain: "boutique-x.com", name: "Boutique X", count: 7 },
+    { domain: "retire.ca", name: "Retiré", count: 20 },
+  ]);
+  assert.deepEqual(r.added.map((x) => x.name), ["Retiré", "Boutique X", "Best Buy"]);
+  const bb = r.added.find((x) => x.name === "Best Buy")!;
+  assert.equal(bb.searchUrl, "https://www.bestbuy.ca/en-ca/search?search={q}");
+  assert.equal(bb.auto, true);
+  assert.equal(supplierDomain(r.added.find((x) => x.name === "Boutique X")!), "boutique-x.com");
+  assert.equal(r.settings.suppliers.length, d.suppliers.length + 3);
+  assert.equal(r.full, false);
+
+  // Un commerce retiré à la main ne revient pas ; rien d'ajouté si l'option est coupée
+  const ignored = mergeLeadSuppliers({ ...d, ignoredSupplierDomains: ["retire.ca"] }, [{ domain: "retire.ca", name: "Retiré", count: 20 }]);
+  assert.equal(ignored.added.length, 0);
+  assert.equal(ignored.settings.suppliers.length, d.suppliers.length);
+  assert.equal(mergeLeadSuppliers({ ...d, autoSuppliers: false }, [{ domain: "bestbuy.ca", name: "Best Buy", count: 1 }]).added.length, 0);
+
+  // Une deuxième passe n'ajoute rien de plus
+  assert.equal(mergeLeadSuppliers(r.settings, [{ domain: "bestbuy.ca", name: "Best Buy", count: 3 }]).added.length, 0);
+
+  // Maximum : la liste s'arrête à MAX_SUPPLIERS
+  const many = Array.from({ length: MAX_SUPPLIERS + 10 }, (_, i) => ({ domain: `shop${i}.ca`, name: `Shop ${i}`, count: 1 }));
+  const capped = mergeLeadSuppliers(d, many);
+  assert.equal(capped.settings.suppliers.length, MAX_SUPPLIERS);
+  assert.equal(capped.full, true);
+  assert.equal(new Set(capped.settings.suppliers.map((x) => x.id)).size, MAX_SUPPLIERS);
+
+  // Lecture sûre : réglages anciens sans les nouveaux champs
+  const parsed = parseFinderSettings({ ...JSON.parse(JSON.stringify(d)), autoSuppliers: undefined, ignoredSupplierDomains: undefined });
+  assert.equal(parsed.autoSuppliers, true);
+  assert.deepEqual(parsed.ignoredSupplierDomains, []);
 });
