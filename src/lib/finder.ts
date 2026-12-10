@@ -150,8 +150,11 @@ export function sellerRanges(s: FinderSettings, cat: FinderCategory, priority: b
 export type FinderStep = { pass: number; page: number; categoryId: string; sellers: [number, number] };
 
 /** Plan complet d'une recherche (stable pendant toute la recherche, même après une interruption). */
-export function finderPlan(s: FinderSettings): FinderStep[] {
-  const cats = s.categories.filter((c) => c.enabled && c.keepaId != null);
+export function finderPlan(s: FinderSettings, rotation = 0): FinderStep[] {
+  const active = s.categories.filter((c) => c.enabled && c.keepaId != null);
+  // Rotation : la catégorie cherchée en premier change chaque semaine
+  const r = active.length ? ((rotation % active.length) + active.length) % active.length : 0;
+  const cats = [...active.slice(r), ...active.slice(0, r)];
   const steps: FinderStep[] = [];
   FINDER_PASSES.forEach((pass, i) => {
     for (let page = 0; page < s.maxPages; page++)
@@ -159,6 +162,28 @@ export function finderPlan(s: FinderSettings): FinderStep[] {
   });
   return steps;
 }
+
+/** Part de chaque catégorie active dans les leads de la semaine (répartition entre catégories, 1re ronde). */
+export function categoryShare(s: FinderSettings): number {
+  const n = s.categories.filter((c) => c.enabled && c.keepaId != null).length;
+  return n ? Math.ceil(s.weeklyMax / n) : s.weeklyMax;
+}
+
+/** Entrelace par catégorie : le 1er de chaque catégorie, puis le 2e, etc. (2e ronde, places restantes). */
+export function interleaveByCategory<T extends { category: string | null }>(items: T[]): T[] {
+  const groups = new Map<string, T[]>();
+  for (const it of items) {
+    const k = it.category ?? "";
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(it);
+  }
+  const out: T[] = [];
+  for (let i = 0; out.length < items.length; i++) for (const g of groups.values()) if (g[i]) out.push(g[i]);
+  return out;
+}
+
+/** Numéro de semaine (pour faire tourner l'ordre des catégories) à partir de la clé « AAAA-MM-JJ » du lundi */
+export const weekNumber = (week: string) => Math.floor(Date.parse(`${week}T12:00:00Z`) / (7 * 86_400_000)) || 0;
 
 /** Clé d'une suite de pages (une fois la dernière page atteinte, les suivantes sont sautées) */
 export const stepSeries = (st: FinderStep) => `${st.pass}|${st.categoryId}|${st.sellers.join("-")}`;

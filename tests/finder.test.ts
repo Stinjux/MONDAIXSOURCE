@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   evaluateCandidate, finderPlan, finderSelection, finderSheetRow, FINDER_SHEET_HEADER, lastSlot, nextSlot, parseFinderProduct,
-  resolveCategoryIds, rowFromRange, sellerRanges, sourceStats, splitDuplicates, supplierLinks, weeklyRoom, type CandidateData,
+  categoryShare, interleaveByCategory, resolveCategoryIds, rowFromRange, weekNumber, sellerRanges, sourceStats, splitDuplicates, supplierLinks, weeklyRoom, type CandidateData,
 } from "../src/lib/finder";
 import { DEFAULT_FINDER_SETTINGS, MAX_SUPPLIERS, mergeLeadSuppliers, parseFinderSettings, supplierDomain, type FinderSettings } from "../src/lib/finderSettings";
 import { NO_TAX } from "../src/lib/profit";
@@ -241,4 +241,22 @@ test("Fournisseurs : ajout automatique des commerces des liens MondaixSource", (
   const parsed = parseFinderSettings({ ...JSON.parse(JSON.stringify(d)), autoSuppliers: undefined, ignoredSupplierDomains: undefined });
   assert.equal(parsed.autoSuppliers, true);
   assert.deepEqual(parsed.ignoredSupplierDomains, []);
+});
+
+test("Catégories variées : part de chaque catégorie, rotation chaque semaine, surplus entrelacé", () => {
+  const four = { ...S, categories: S.categories.map((c) => ({ ...c, enabled: c.id !== "pets" })) };
+  const n = four.categories.filter((c) => c.enabled).length;
+  assert.equal(categoryShare(four), Math.ceil(150 / n));
+  const first = (r: number) => finderPlan(four, r)[0].categoryId;
+  const firsts = new Set(Array.from({ length: n }, (_, r) => first(r)));
+  assert.equal(firsts.size, n, "chaque semaine une autre catégorie passe en premier");
+  assert.equal(first(0), finderPlan(four)[0].categoryId, "sans rotation : ordre d'origine");
+  assert.equal(finderPlan(four, 1).length, finderPlan(four).length);
+  assert.notEqual(weekNumber("2026-12-07"), weekNumber("2026-12-14"));
+  assert.equal(weekNumber("2026-12-14") - weekNumber("2026-12-07"), 1);
+  const mixed = interleaveByCategory([
+    { asin: "a1", category: "tools" }, { asin: "a2", category: "tools" }, { asin: "a3", category: "tools" },
+    { asin: "b1", category: "beauty" }, { asin: "c1", category: "auto" }, { asin: "c2", category: "auto" },
+  ]);
+  assert.deepEqual(mixed.map((x) => x.asin), ["a1", "b1", "c1", "a2", "c2", "a3"]);
 });

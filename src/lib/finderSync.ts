@@ -21,7 +21,7 @@ import { KEEPA_DOMAIN_CA, KEEPA_MAX_ASINS, KeepaError, keepaCall, keepaKey, keep
 import type { KeepaTier } from "./keepaSync";
 import {
   evaluateCandidate, FINDER_PASSES, FINDER_PER_PAGE, FINDER_PRODUCT_COST, FINDER_QUERY_COST, finderPlan, finderQueryPath, finderSelection,
-  finderSheetRow, lastSlot, parseFinderProduct, parseKeepaCategories, resolveCategoryIds, splitDuplicates, STATUS_LABELS, stepSeries, weeklyRoom,
+  finderSheetRow, lastSlot, parseFinderProduct, categoryShare, interleaveByCategory, weekNumber, parseKeepaCategories, resolveCategoryIds, splitDuplicates, STATUS_LABELS, stepSeries, weeklyRoom,
   type CandidateData, type DuplicatePlace, type FinderProduct, type FinderStatus, type KeepaCategory,
 } from "./finder";
 import { FINDER_SETTINGS_KEY, MAX_SUPPLIERS, mergeLeadSuppliers, parseFinderSettings, type FinderSettings } from "./finderSettings";
@@ -136,8 +136,15 @@ export async function searchKeepaCategories(term: string, fetchImpl: typeof fetc
 
 // --- Recherches ---
 
-type Cursor = { step: number; queue: string[]; queuePass: number; queueCategory: string | null; exhausted: string[]; errors: number };
-const emptyCursor = (): Cursor => ({ step: 0, queue: [], queuePass: 0, queueCategory: null, exhausted: [], errors: 0 });
+type Overflow = { asin: string; pass: number; category: string | null };
+type Cursor = {
+  step: number; queue: string[]; queuePass: number; queueCategory: string | null; exhausted: string[]; errors: number;
+  /** Décalage de l'ordre des catégories (change chaque semaine) */
+  rotation: number;
+  /** Nouveaux ASIN d'une catégorie qui avait déjà sa part : gardés pour les places restantes en fin de recherche */
+  overflow: Overflow[];
+};
+const emptyCursor = (rotation = 0): Cursor => ({ step: 0, queue: [], queuePass: 0, queueCategory: null, exhausted: [], errors: 0, rotation, overflow: [] });
 function parseCursor(v: unknown): Cursor {
   const o = (v && typeof v === "object" ? v : {}) as Partial<Cursor>;
   const strs = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : []);
@@ -148,6 +155,11 @@ function parseCursor(v: unknown): Cursor {
     queueCategory: typeof o.queueCategory === "string" ? o.queueCategory : null,
     exhausted: strs(o.exhausted),
     errors: typeof o.errors === "number" ? o.errors : 0,
+    // Recherche créée avant la rotation : ordre d'origine
+    rotation: typeof o.rotation === "number" ? o.rotation : 0,
+    overflow: Array.isArray(o.overflow)
+      ? o.overflow.filter((x): x is Overflow => !!x && typeof x === "object" && typeof (x as Overflow).asin === "string").map((x) => ({ asin: x.asin, pass: Number(x.pass) || 0, category: typeof x.category === "string" ? x.category : null }))
+      : [],
   };
 }
 
@@ -164,7 +176,7 @@ export async function activeFinderRun(db: Db = defaultDb) {
 
 async function createRun(db: Db, trigger: "AUTO" | "MANUAL", actor: string | null, s: FinderSettings, now: Date) {
   const run = await db.finderRun.create({
-    data: { trigger, actor, week: weekKey(now), startedAt: now, cursor: emptyCursor(), settings: JSON.parse(JSON.stringify(s)) },
+    data: { trigger, actor, week: weekKey(now), startedAt: now, cursor: emptyCursor(weekNumber(weekKey(now))), settings: JSON.parse(JSON.stringify(s)) },
   });
   return run;
 }
@@ -297,7 +309,8 @@ async function advance(db: Db, runId: string, settings: FinderSettings, tax: Tax
       if (r.missing.length) message = `Catégorie introuvable chez Keepa : ${r.missing.join(", ")} (saisissez son identifiant dans les paramètres)`;
       await save();
     }
-    const plan = finderPlan(snapshot);
+    const plan = finderPlan(snapshot, cursor.rotation);
+    const share = categoryShare(snapshot);
     if (!plan.length) {
       finished = { status: "FAILED", message: message ?? "Aucune catégorie active avec un identifiant Keepa" };
       return { status: "FAILED", message: finished.message, runId };
@@ -351,7 +364,18 @@ async function advance(db: Db, runId: string, settings: FinderSettings, tax: Tax
           await save();
           continue;
         }
-        const take = cursor.queue.splice(0, room);
+        // Répartition : chaque catégorie a sa part des leads de la semaine ; le surplus attend les places restantes
+        const inCategory = await db.finderCandidate.count({ where: { foundWeek: run.week, searchCategory: cursor.queueCategory, status: { not: "REJECTED" } } });
+        const categoryRoom = Math.max(0, share - inCategory);
+        const take = cursor.queue.splice(0, Math.min(room, categoryRoom));
+        if (categoryRoom < room) {
+          cursor.overflow = [...cursor.overflow, ...cursor.queue.map((asin) => ({ asin, pass: cursor.queuePass, category: cursor.queueCategory }))].slice(0, 2000);
+          cursor.queue = [];
+        }
+        if (!take.length) {
+          await save();
+          continue;
+        }
         const created = await db.finderCandidate.createMany({
           data: take.map((asin) => ({ asin, foundWeek: run.week, foundAt: now, runId, searchCategory: cursor.queueCategory, pass: cursor.queuePass })),
           skipDuplicates: true,
@@ -365,6 +389,23 @@ async function advance(db: Db, runId: string, settings: FinderSettings, tax: Tax
 
       // c) Page suivante de la recherche Keepa
       const step = plan[cursor.step];
+      // Toutes les recherches faites et des places restent : surplus des catégories, entrelacé (une de chaque à tour de rôle)
+      if (!step && cursor.overflow.length) {
+        const known2 = await known();
+        const items = interleaveByCategory(cursor.overflow.filter((o) => !known2.LEADS.has(o.asin) && !known2.FINDER.has(o.asin) && !known2.SHEET.has(o.asin))).slice(0, weeklyRoom(settings, week));
+        cursor.overflow = [];
+        if (items.length) {
+          const created = await db.finderCandidate.createMany({
+            data: items.map((o) => ({ asin: o.asin, foundWeek: run.week, foundAt: now, runId, searchCategory: o.category, pass: o.pass })),
+            skipDuplicates: true,
+          });
+          const mine = await db.finderCandidate.findMany({ where: { asin: { in: items.map((o) => o.asin) }, runId }, select: { asin: true, searchCategory: true, pass: true } });
+          if (mine.length) await db.finderEvent.createMany({ data: mine.map((m) => ({ runId, asin: m.asin, kind: "FOUND", detail: { category: m.searchCategory, pass: m.pass } })) });
+          inc.newLeads += created.count;
+        }
+        await save();
+        continue;
+      }
       if (!step) {
         finished = { status: "SUCCESS", message: week < settings.weeklyTarget ? `Recherche terminée : ${week} leads cette semaine (objectif ${settings.weeklyTarget}, critères inchangés)` : "Recherche terminée" };
         break;
