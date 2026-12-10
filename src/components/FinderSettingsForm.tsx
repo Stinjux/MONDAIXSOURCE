@@ -167,10 +167,8 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
             <thead>
               <tr>
                 <th>Active</th>
-                <th>Nom</th>
-                <th>Nom Amazon.ca (Keepa)</th>
+                <th>Catégorie Keepa (Amazon.ca)</th>
                 <th>ID Keepa</th>
-                <th>Niveau</th>
                 <th>Rank max</th>
                 <th>Prix min</th>
                 <th>Prix max</th>
@@ -187,19 +185,17 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
                     <input type="checkbox" checked={c.enabled} onChange={(e) => setCat(i, { enabled: e.target.checked })} aria-label={`Activer ${c.name}`} />
                   </td>
                   <td>
-                    <input className="field w-40 py-1" value={c.name} onChange={(e) => setCat(i, { name: e.target.value })} />
-                  </td>
-                  <td>
                     <AmazonCategorySelect roots={amazonCategories} c={c} onChange={(patch) => setCat(i, patch)} />
                   </td>
-                  <td>
-                    <input className={cn("field w-32 py-1", c.keepaId == null && "border-warning")} type="number" value={c.keepaId ?? ""} placeholder="lu chez Keepa" onChange={(e) => setCat(i, { keepaId: e.target.value === "" ? null : Number(e.target.value) })} />
-                  </td>
-                  <td>
-                    <select className="field w-28 py-1" value={c.root ? "root" : "sub"} onChange={(e) => setCat(i, { root: e.target.value === "root" })}>
-                      <option value="root">Racine</option>
-                      <option value="sub">Sous-catégorie</option>
-                    </select>
+                  <td className="text-xs tabular-nums">
+                    {amazonCategories.length ? (
+                      <span className={cn(c.keepaId == null && "text-warning")}>
+                        {c.keepaId ?? "à choisir"}
+                        {!c.root && <span className="ml-1 text-ink-3">(sous-catégorie)</span>}
+                      </span>
+                    ) : (
+                      <input className={cn("field w-32 py-1", c.keepaId == null && "border-warning")} type="number" value={c.keepaId ?? ""} placeholder="lu chez Keepa" onChange={(e) => setCat(i, { keepaId: e.target.value === "" ? null : Number(e.target.value) })} />
+                    )}
                   </td>
                   {(["salesRankMax", "priceMin", "priceMax", "sellersMin", "sellersMax", "monthlySalesMin"] as const).map((k) => (
                     <td key={k}>
@@ -217,7 +213,7 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
           </table>
         </div>
         <p className="px-4 py-2 text-[11px] text-ink-3">
-          Choisissez la catégorie Amazon.ca dans le menu déroulant (liste lue chez Keepa) ; une sous-catégorie s'ajoute avec « Chercher ». ID Keepa vide : lu chez Keepa au début de la prochaine recherche, d'après le nom. « général » = réglage général ci-dessus.
+          Le nom de chaque catégorie se choisit dans le menu déroulant (catégories Keepa d'Amazon.ca) : l'identifiant suit. Une sous-catégorie s'ajoute avec « Chercher ». « général » = réglage général ci-dessus.
         </p>
       </Card>
 
@@ -293,24 +289,30 @@ export function FinderSettingsForm({ initial, amazonCategories, categoriesAt, ke
   );
 }
 
-/** Catégorie Amazon.ca d'une ligne : menu déroulant des catégories racines (sinon saisie libre). */
+/** Catégorie d'une ligne : menu déroulant des noms de catégories Keepa (Amazon.ca). Le nom affiché et
+ *  l'identifiant suivent le choix. Sans liste Keepa : saisie libre du nom. */
 function AmazonCategorySelect({ roots, c, onChange }: { roots: AmazonCategory[]; c: FinderCategory; onChange: (patch: Partial<FinderCategory>) => void }) {
-  if (!c.root || !roots.length)
-    return <input className="field w-52 py-1" value={c.match} onChange={(e) => onChange({ match: e.target.value })} placeholder="ex. Tools & Home Improvement" />;
+  if (!roots.length)
+    return <input className="field w-60 py-1" value={c.match} onChange={(e) => onChange({ match: e.target.value, name: e.target.value })} placeholder="ex. Tools & Home Improvement" aria-label="Nom de la catégorie Amazon.ca" />;
   const known = roots.some((r) => r.catId === c.keepaId);
+  // Sous-catégorie ajoutée par la recherche : gardée comme choix en tête de liste
+  const extra = c.keepaId != null && !known;
   return (
     <select
-      className={cn("field w-56 py-1", c.keepaId == null && "border-warning")}
-      value={known ? String(c.keepaId) : ""}
+      className={cn("field w-64 py-1", c.keepaId == null && "border-warning")}
+      value={c.keepaId != null ? String(c.keepaId) : ""}
       onChange={(e) => {
         const r = roots.find((x) => String(x.catId) === e.target.value);
-        if (r) onChange({ keepaId: r.catId, match: r.name, root: true });
+        if (r) onChange({ keepaId: r.catId, match: r.name, name: r.name, root: true });
       }}
-      aria-label={`Catégorie Amazon.ca de ${c.name}`}
+      aria-label={`Catégorie Keepa de la ligne ${c.name}`}
     >
-      <option value="" disabled>
-        {c.match ? `${c.match} (à confirmer)` : "— Choisir —"}
-      </option>
+      {c.keepaId == null && (
+        <option value="" disabled>
+          {c.match ? `${c.match} (à confirmer)` : "— Choisir —"}
+        </option>
+      )}
+      {extra && <option value={String(c.keepaId)}>{c.match || c.name}</option>}
       {roots.map((r) => (
         <option key={r.catId} value={r.catId}>
           {r.name}
