@@ -84,7 +84,7 @@ export function KeepaLog({ rows, runs, configured }: { rows: KeepaLogRow[]; runs
                     ? "passent en premier"
                     : s === "WEEKLY"
                       ? "analysés une fois par semaine (Keepa Alert)"
-                      : "achetés : plus analysés"}
+                      : "hors rotation"}
             </span>
           </button>
         ))}

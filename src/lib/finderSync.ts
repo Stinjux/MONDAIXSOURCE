@@ -18,6 +18,7 @@ import type { PrismaClient } from "@prisma/client";
 import { prisma as defaultDb } from "./prisma";
 import { localDateKey, weekKey } from "./dates";
 import { KEEPA_DOMAIN_CA, KEEPA_MAX_ASINS, KeepaError, keepaCall, keepaKey, keepaTokenStatus, parseTokens } from "./keepa";
+import type { KeepaTier } from "./keepaSync";
 import {
   evaluateCandidate, FINDER_PASSES, FINDER_PER_PAGE, FINDER_PRODUCT_COST, FINDER_QUERY_COST, finderPlan, finderQueryPath, finderSelection,
   finderSheetRow, lastSlot, parseFinderProduct, parseKeepaCategories, resolveCategoryIds, splitDuplicates, STATUS_LABELS, stepSeries, weeklyRoom,
@@ -213,11 +214,6 @@ export async function stepFinder(opts: FinderOptions = {}): Promise<FinderStepRe
     }
     if (!run && (await finderDue(db, settings, now))) run = await createRun(db, "AUTO", null, settings, now);
     if (run) result = await advance(db, run.id, settings, tax, sheet, now, opts);
-    // Recherche de la semaine terminée (plafond atteint ou recherche épuisée) : les jetons passent à la vérification
-    if (settings.enabled && (!run || result.status === "DONE" || result.status === "FAILED")) {
-      const v = await verifyCandidates(db, settings, tax, now, opts).catch((e) => ({ checked: 0, message: `Vérification impossible : ${e instanceof Error ? e.message : e}` }));
-      if (result.status === "IDLE" && (v.checked || v.message)) result = { status: "IDLE", message: v.message ?? `${v.checked} lead(s) Finder revérifié(s)` };
-    }
     await reconcile(db, settings, tax, sheet, now);
     return result;
   } finally {
@@ -430,31 +426,48 @@ const CANDIDATE_KEEPA_FIELDS = [
   "amazonSelling", "amazonBuyBoxPct", "newOffers", "fbaOffers", "fbmOffers", "salesRank", "salesRankAvg90", "monthlySold", "rating", "reviews", "fbaFee", "referralPct",
 ] as const;
 
-/** Statuts encore actifs : revérifiés pendant la phase de vérification */
-const VERIFY_STATUSES = ["TO_SOURCE", "TO_VERIFY", "QUALIFIED"];
+/**
+ * Niveau de priorité d'un lead du Finder pendant la vérification (mêmes niveaux que les leads MondaixSource) :
+ * 1 = validé (correspondance vérifiée ou QUALIFIED), 2 = autre lead actif (jamais analysés en premier), 3 = écarté par les critères.
+ * Les leads écartés à la main ne sont pas revérifiés.
+ */
+function candidateTier(c: { status: string; matchVerified: boolean }): KeepaTier {
+  if (c.status === "REJECTED") return 3;
+  return c.matchVerified || c.status === "QUALIFIED" ? 1 : 2;
+}
 /** Données suivies d'une vérification à l'autre (évolution enregistrée dans l'historique) */
 const VERIFY_TRACKED = ["buyBox", "newOffers", "fbaOffers", "monthlySold", "salesRank", "amazonSelling"] as const;
 
 /**
- * Vérification : une fois la recherche de la semaine terminée, les jetons Keepa revérifient les leads du Finder encore
- * actifs (pas rejetés, pas encore devenus des leads MondaixSource, déjà suivis par la mise à jour Keepa quotidienne),
- * les plus anciennement vérifiés d'abord, au plus une fois tous les `recheckDays` jours. Les jetons restants vont
- * ensuite à la mise à jour des leads MondaixSource et à Keepa Alert (keepaScheduler).
+ * Vérification : une fois la recherche de la semaine terminée, les jetons Keepa revérifient les leads du Finder
+ * (sauf ceux devenus des leads MondaixSource, suivis par la mise à jour Keepa quotidienne, et ceux écartés à la main),
+ * au plus une fois tous les `recheckDays` jours, niveau par niveau avec les leads MondaixSource (keepaScheduler).
  */
-export async function verifyCandidates(db: Db, settings: FinderSettings, tax: TaxConfig, now: Date, opts: FinderOptions = {}): Promise<{ checked: number; message?: string }> {
+export async function verifyCandidates(db: Db, settings: FinderSettings, tax: TaxConfig, now: Date, opts: FinderOptions & { tier?: KeepaTier; excludeRunId?: string } = {}): Promise<{ checked: number; message?: string }> {
   const fetchImpl = opts.fetch ?? fetch;
   const deadline = Date.now() + (opts.maxMs ?? 4 * 60_000);
   const due = new Date(now.getTime() - settings.recheckDays * 86_400_000);
   const [candidates, products] = await Promise.all([
     db.finderCandidate.findMany({
-      where: { status: { in: VERIFY_STATUSES }, manualReject: false, enrichedAt: { not: null }, OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: due } }] },
+      where: {
+        manualReject: false,
+        OR: [
+          // Jamais analysés (recherche arrêtée avant leur analyse : budget, fin de semaine, arrêt à la main)
+          { enrichedAt: null, status: "NEW_LEAD", ...(opts.excludeRunId ? { runId: { not: opts.excludeRunId } } : {}) },
+          { enrichedAt: { not: null }, status: { in: ["TO_SOURCE", "TO_VERIFY", "QUALIFIED", "REJECTED"] }, OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: due } }] },
+        ],
+      },
       orderBy: { lastCheckedAt: "asc" },
-      take: 1000,
+      take: 5000,
     }),
     db.product.findMany({ select: { asin: true } }),
   ]);
   const inLeads = new Set(products.map((p) => p.asin.toUpperCase()));
-  const queue = candidates.filter((c) => !inLeads.has(c.asin));
+  // Validés d'abord, puis les autres actifs, puis les écartés (les plus anciennement vérifiés d'abord dans chaque niveau)
+  const queue = candidates
+    .filter((c) => !inLeads.has(c.asin) && (!opts.tier || candidateTier(c) === opts.tier))
+    .sort((a, b) => candidateTier(a) - candidateTier(b) || (a.enrichedAt ? 1 : 0) - (b.enrichedAt ? 1 : 0))
+    .slice(0, 1000);
   if (!queue.length) return { checked: 0 };
   const costRow = await db.appSetting.findUnique({ where: { key: COST_KEY } });
   const productCost = typeof costRow?.value === "number" && costRow.value > 0 ? costRow.value : FINDER_PRODUCT_COST;
@@ -479,7 +492,7 @@ export async function verifyCandidates(db: Db, settings: FinderSettings, tax: Ta
         await saveEnrichment(db, c.id, p, settings, tax, now, null);
         const changes: Record<string, [unknown, unknown]> = {};
         const norm = (k: (typeof VERIFY_TRACKED)[number], v: unknown) => (v == null ? null : typeof v === "number" && k !== "buyBox" ? Math.round(v) : v);
-        if (p)
+        if (p && c.enrichedAt)
           for (const k of VERIFY_TRACKED) {
             const [was, is] = [norm(k, c[k]), norm(k, p[k])];
             if (is != null && was !== is) changes[k] = [was, is];
@@ -493,6 +506,20 @@ export async function verifyCandidates(db: Db, settings: FinderSettings, tax: Ta
     throw e;
   }
   return { checked };
+}
+
+/** Vérification d'un niveau de priorité (passage automatique), seulement hors recherche en cours et si le Finder est activé. */
+export async function verifyFinderLeads(tier: KeepaTier, opts: FinderOptions = {}): Promise<{ checked: number; message?: string }> {
+  const db = opts.db ?? defaultDb;
+  if (!keepaKey()) return { checked: 0 };
+  const settings = await getFinderSettings(db);
+  if (!settings.enabled || (await activeFinderRun(db))) return { checked: 0 };
+  if (!(await acquireLock(db))) return { checked: 0 };
+  try {
+    return await verifyCandidates(db, settings, await loadTax(db), opts.now ?? new Date(), { ...opts, tier });
+  } finally {
+    await releaseLock(db);
+  }
 }
 
 /** Enregistre la dernière analyse Keepa d'un lead et son statut. */

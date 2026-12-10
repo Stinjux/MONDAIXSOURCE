@@ -22,7 +22,7 @@ export default async function KeepaPage() {
     const s = latestBy.get(p.id);
     const rejected = p.reviewStatus === "REJECTED";
     const { state, result } = keepaLeadState(
-      { keepaCheckedAt: p.keepaCheckedAt?.toISOString() ?? null, lastSnapshotAt: s?.capturedAt.toISOString() ?? null, active: !bought.has(p.asin), rejected },
+      { keepaCheckedAt: p.keepaCheckedAt?.toISOString() ?? null, lastSnapshotAt: s?.capturedAt.toISOString() ?? null, active: true, rejected: rejected || bought.has(p.asin) },
       now,
     );
     return {

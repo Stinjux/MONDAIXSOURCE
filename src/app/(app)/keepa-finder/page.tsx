@@ -20,7 +20,7 @@ export default async function FinderDashboard() {
       <PageHeader
         eyebrow="Keepa Product Finder"
         title="Tableau de bord"
-        description={`Recherche de leads Amazon.ca par Keepa, ${s.schedule.frequency === "WEEKLY" ? `chaque ${WEEKDAYS[s.schedule.weekday]}` : "chaque jour"} à ${s.schedule.hour} h (heure de Montréal). Jusqu'à ${s.weeklyMax} leads par semaine selon vos paramètres (produits de ${s.prioritySellersMin} à ${s.prioritySellersMax} vendeurs cherchés en premier), puis vérification : les leads du Finder sont revérifiés tous les ${s.recheckDays} jours, puis les leads de MondaixSource. Les critères ne sont jamais assouplis.`}
+        description={`Recherche de leads Amazon.ca par Keepa, ${s.schedule.frequency === "WEEKLY" ? `chaque ${WEEKDAYS[s.schedule.weekday]}` : "chaque jour"} à ${s.schedule.hour} h (heure de Montréal). Jusqu'à ${s.weeklyMax} leads par semaine selon vos paramètres (produits de ${s.prioritySellersMin} à ${s.prioritySellersMax} vendeurs cherchés en premier), puis vérification de tous les leads, les validés en premier (leads du Finder revérifiés tous les ${s.recheckDays} jours). Les critères ne sont jamais assouplis.`}
         actions={<FinderControls running={!!d.active} enabled={s.enabled} configured={d.configured} />}
       />
 

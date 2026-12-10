@@ -359,8 +359,9 @@ test("Keepa : leads actifs mis à jour selon les jetons, jamais deux fois le mê
   const saved = process.env.KEEPA_API_KEY;
   process.env.KEEPA_API_KEY = "cle-de-test";
   try {
-    // Un lead acheté n'est pas interrogé ; un lead rejeté passe après les actifs (une fois par semaine)
+    // Un lead validé passe en premier ; un lead rejeté ou acheté passe après les actifs (une fois par semaine)
     await db.product.update({ where: { asin: "B0EEEEEEEE" }, data: { reviewStatus: "REJECTED" } });
+    await db.product.update({ where: { asin: "B0DDDDDDDD" }, data: { reviewStatus: "VALIDATED" } });
     await db.purchase.create({ data: { totalCost: 20, totalUnits: 1, items: { create: [{ asin: "B0FFFFFFFF", name: "F", quantity: 1, unitCost: 20 }] } } });
     // 7 jetons : 2 leads seulement (3 jetons chacun)
     const k1 = fakeKeepa(7);
@@ -368,15 +369,18 @@ test("Keepa : leads actifs mis à jour selon les jetons, jamais deux fois le mê
     assert.equal(r1.status, "SUCCESS");
     assert.deepEqual([r1.requested, r1.updated + r1.noData], [2, 2]);
     assert.match(r1.message ?? "", /au prochain passage/);
-    // Assez de jetons : le reste (A, B, D) ; D n'a pas de données chez Keepa
+    assert.ok(k1.asked.flat().includes("B0DDDDDDDD"), "le lead validé passe en premier");
+    // Seulement le niveau des rejetés et achetés
+    assert.equal((await keepaSync.runKeepa({ db, fetch: fakeKeepa(0).impl, now: NOW, trigger: "TEST", tier: 1 })).status, "SKIPPED", "plus aucun validé à faire aujourd'hui");
+    // Assez de jetons : le reste, rejeté et acheté compris ; D n'a pas de données chez Keepa
     const k2 = fakeKeepa(100);
     const r2 = await keepaSync.runKeepa({ db, fetch: k2.impl, now: new Date(NOW.getTime() + 15 * 60_000), trigger: "TEST" });
     const all = [...k1.asked.flat(), ...k2.asked.flat()].sort();
-    assert.deepEqual(all, ["B0AAAAAAAA", "B0BBBBBBBB", "B0DDDDDDDD", "B0EEEEEEEE"]);
-    assert.ok(!all.includes("B0FFFFFFFF"));
-    assert.ok(!k1.asked.flat().includes("B0EEEEEEEE")); // le rejeté n'a pas pris les jetons des actifs
+    assert.deepEqual(all, ["B0AAAAAAAA", "B0BBBBBBBB", "B0DDDDDDDD", "B0EEEEEEEE", "B0FFFFFFFF"]);
+    assert.ok(!k1.asked.flat().some((a) => a === "B0EEEEEEEE" || a === "B0FFFFFFFF")); // rejeté et acheté après les actifs
+    assert.deepEqual(k2.asked.flat().slice(-2).sort(), ["B0EEEEEEEE", "B0FFFFFFFF"]);
     assert.equal(new Set(all).size, all.length); // aucun lead demandé deux fois
-    assert.equal(r1.requested + r2.requested, 4);
+    assert.equal(r1.requested + r2.requested, 5);
     assert.equal(r1.noData + r2.noData, 1); // D : aucune donnée chez Keepa
     // Plus tard le même jour : rien à faire (jamais deux fois le même jour)
     const r3 = await keepaSync.runKeepa({ db, fetch: fakeKeepa(100).impl, now: new Date(NOW.getTime() + 3600_000), trigger: "TEST" });
@@ -390,6 +394,7 @@ test("Keepa : leads actifs mis à jour selon les jetons, jamais deux fois le mê
     await keepaSync.runKeepa({ db, fetch: fakeKeepa(100).impl, now: new Date(NOW.getTime() + 25 * 3600_000), trigger: "TEST" });
     assert.equal(await db.keepaSnapshot.count({ where: { asin: "B0AAAAAAAA" } }), 2);
     assert.equal(await db.keepaSnapshot.count({ where: { asin: "B0EEEEEEEE" } }), 1); // rejeté : pas avant une semaine
+    assert.equal(await db.keepaSnapshot.count({ where: { asin: "B0FFFFFFFF" } }), 1); // acheté : pas avant une semaine
     // Quota atteint en cours de route : arrêt propre, run enregistré
     await db.product.updateMany({ data: { keepaCheckedAt: null } });
     const r5 = await keepaSync.runKeepa({ db, fetch: fakeKeepa(6, { throttleAfter: 0 }).impl, now: new Date(NOW.getTime() + 50 * 3600_000), trigger: "TEST" });
@@ -559,15 +564,21 @@ test("Keepa Product Finder : recherche reprenable, doublons écartés, statuts, 
     // tous les recheckDays jours, et l'évolution va dans l'historique
     const later = new Date(NOW.getTime() + 8 * 86_400_000);
     const vSettings = await finder.getFinderSettings(db);
-    const due = await db.finderCandidate.findMany({ where: { status: { in: ["TO_SOURCE", "TO_VERIFY", "QUALIFIED"] }, manualReject: false, asin: { not: "B0K0000001" } } });
+    const due = await db.finderCandidate.findMany({ where: { status: { in: ["TO_SOURCE", "TO_VERIFY", "QUALIFIED", "REJECTED"] }, manualReject: false, asin: { not: "B0K0000001" } } });
+    // Un lead resté sans analyse (recherche arrêtée avant) est repris
+    await db.finderCandidate.create({ data: { asin: "B0K0000009", foundWeek: "2026-W40", foundAt: NOW, status: "NEW_LEAD" } });
     assert.ok(due.length > 0);
     await db.finderCandidate.update({ where: { id: due[0].id }, data: { buyBox: 35 } });
     const k3 = fakeFinderKeepa(1000);
     const v1 = await finder.verifyCandidates(db, vSettings, NO_TAX, later, { fetch: k3.impl });
-    assert.equal(v1.checked, due.length);
+    assert.equal(v1.checked, due.length + 1);
     assert.ok(!k3.productAsked.flat().includes("B0K0000001"), "un lead devenu lead MondaixSource est suivi par la mise à jour quotidienne");
-    assert.ok(!k3.productAsked.flat().includes("B0K0000002"), "un lead rejeté n'est pas revérifié");
+    const asked = k3.productAsked.flat();
+    assert.equal(asked.at(-1), "B0K0000002", "un lead écarté par les critères est revérifié en dernier");
+    assert.ok(asked.indexOf("B0K0000009") < asked.indexOf("B0K0000002"));
+    assert.ok((await db.finderCandidate.findUniqueOrThrow({ where: { asin: "B0K0000009" } })).enrichedAt, "analysé");
     for (const c of await db.finderCandidate.findMany({ where: { id: { in: due.map((d) => d.id) } } })) assert.equal(c.lastCheckedAt?.getTime(), later.getTime());
+    assert.equal(await db.finderEvent.count({ where: { kind: "CHECK", asin: "B0K0000009" } }), 0, "première analyse : pas d'évolution à noter");
     const check = await db.finderEvent.findFirstOrThrow({ where: { kind: "CHECK", asin: due[0].asin } });
     assert.deepEqual((check.detail as { changes: Record<string, unknown> }).changes.buyBox, [35, 40]);
     assert.equal((await finder.verifyCandidates(db, vSettings, NO_TAX, new Date(later.getTime() + 86_400_000), { fetch: k3.impl })).checked, 0, "pas avant recheckDays jours");
