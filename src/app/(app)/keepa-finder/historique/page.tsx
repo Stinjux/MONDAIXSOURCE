@@ -23,6 +23,8 @@ function describe(kind: string, detail: Record<string, unknown> | null) {
     case "STATUS":
       return null;
     case "SHEET":
+      if (d.action === "LINK")
+        return [d.url ? `lien fournisseur (colonne J) : ${String(d.url)}` : d.sheetSupplierUrl ? `lien fournisseur (colonne J) : ${String(d.sheetSupplierUrl)}` : null, Array.isArray(d.sheetAltUrls) ? `liens alternatifs (colonne Z) : ${(d.sheetAltUrls as string[]).join(", ")}` : null].filter(Boolean).join(" · ");
       return d.action === "APPEND" ? `${d.count} ligne(s) ajoutée(s) à KEEPA SOURCING${d.firstRow ? ` à partir de la ligne ${d.firstRow}` : ""}` : d.action === "STATUS" ? `${d.count} statut(s) mis à jour dans la Sheet` : `ligne(s) retirée(s) de l'onglet, non recréée(s) : ${(d.asins as string[] | undefined)?.join(", ") ?? ""}`;
     case "ERROR":
       return String(d.message ?? "erreur");

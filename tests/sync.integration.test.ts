@@ -465,6 +465,17 @@ function fakeSheet(otherAsins: string[]) {
         rows[x.row - 2][24] = x.checked;
       }
     },
+    // Colonne J (« Lien fournisseur »), saisie à la main dans la Sheet
+    readSupplierLinks: async () => {
+      const { sheetLink, sheetLinks } = await import("../src/lib/finder");
+      const m = new Map<string, { url: string | null; alts: string[] }>();
+      for (const r of rows) {
+        const url = sheetLink(String(r[9] ?? ""));
+        const alts = sheetLinks(String(r[25] ?? "")).filter((u) => u !== url);
+        if (url || alts.length) m.set(String(r[1]), { url, alts });
+      }
+      return m;
+    },
   };
   return { rows, client };
 }
@@ -535,6 +546,25 @@ test("Keepa Product Finder : recherche reprenable, doublons écartés, statuts, 
     assert.equal(sheet.rows[0][23], "QUALIFIED");
     assert.equal(JSON.stringify(sheet.rows[0].slice(0, 23)), before, "seules Statut et Dernière vérification changent");
 
+    // Lien fournisseur saisi dans la colonne J de la Sheet : lu et affiché sur le site, la Sheet n'est pas réécrite
+    const rowAsin = String(sheet.rows[0][1]);
+    sheet.rows[0][9] = "walmart.ca/ip/123";
+    const withLink = JSON.stringify(sheet.rows[0].slice(0, 23));
+    await finder.syncFinderSheetNow(db, sheet.client);
+    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123");
+    assert.equal(JSON.stringify(sheet.rows[0].slice(0, 23)), withLink);
+    assert.equal(await db.finderEvent.count({ where: { asin: rowAsin, kind: "SHEET" } }), 1);
+    await finder.syncFinderSheetNow(db, sheet.client);
+    assert.equal(await db.finderEvent.count({ where: { asin: rowAsin, kind: "SHEET" } }), 1, "pas de doublon tant que le lien ne change pas");
+    sheet.rows[0][9] = "";
+    await finder.syncFinderSheetNow(db, sheet.client);
+    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123", "une cellule vidée garde le dernier lien");
+    // Colonne Z : liens alternatifs (plusieurs)
+    sheet.rows[0][25] = "https://www.homedepot.ca/p/1\ncanadiantire.ca/x, https://www.homedepot.ca/p/1";
+    await finder.syncFinderSheetNow(db, sheet.client);
+    assert.deepEqual((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetAltUrls, ["https://www.homedepot.ca/p/1", "https://canadiantire.ca/x"]);
+    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123");
+
     // Une nouvelle ligne LEADS dont l'ASIN vient de Keepa garde la source KEEPA ; les anciens leads ne changent pas
     await run({ LEADS: [...BASE_LEADS, lead("Produit K1", "B0K0000001", "https://www.canadiantire.ca/k1")], OUT_OF_STOCK: BASE_OOS }, new Date(NOW.getTime() + 3600_000));
     assert.equal((await db.product.findUniqueOrThrow({ where: { asin: "B0K0000001" } })).leadOrigin, "KEEPA");
@@ -586,6 +616,34 @@ test("Keepa Product Finder : recherche reprenable, doublons écartés, statuts, 
     assert.deepEqual((check.detail as { changes: Record<string, unknown> }).changes.buyBox, [35, 40]);
     assert.equal((await finder.verifyCandidates(db, vSettings, NO_TAX, new Date(later.getTime() + 86_400_000), { fetch: k3.impl })).checked, 0, "pas avant recheckDays jours");
     assert.equal((await finder.verifyCandidates(db, vSettings, NO_TAX, new Date(later.getTime() + 8 * 86_400_000), { fetch: fakeFinderKeepa(2).impl })).checked, 0, "sans jetons : rien, suite plus tard");
+  } finally {
+    if (saved === undefined) delete process.env.KEEPA_API_KEY;
+    else process.env.KEEPA_API_KEY = saved;
+  }
+});
+
+test("Keepa Product Finder : les leads de la semaine sont répartis entre les catégories", { skip }, async () => {
+  const finder = await import("../src/lib/finderSync");
+  const { DEFAULT_FINDER_SETTINGS } = await import("../src/lib/finderSettings");
+  await run({ LEADS: BASE_LEADS, OUT_OF_STOCK: BASE_OOS });
+  const saved = process.env.KEEPA_API_KEY;
+  process.env.KEEPA_API_KEY = "cle-de-test";
+  try {
+    await finder.saveFinderSettings(
+      { ...DEFAULT_FINDER_SETTINGS, enabled: true, weeklyTarget: 1, weeklyMax: 4, maxPages: 1, categories: DEFAULT_FINDER_SETTINGS.categories.map((c) => ({ ...c, enabled: c.id === "tools" || c.id === "automotive" })) },
+      "owner", db,
+    );
+    const sheet = fakeSheet(["B0SHEET001"]);
+    // Les deux catégories renvoient les mêmes produits : sans répartition, la première prendrait tout
+    for (let i = 0; i < 10; i++) {
+      const r = await finder.stepFinder({ db, fetch: fakeFinderKeepa(1000).impl, now: new Date(NOW.getTime() + i * 60_000), sheet: sheet.client });
+      if (r.status === "DONE") break;
+    }
+    const cands = await db.finderCandidate.findMany({ where: { status: { not: "REJECTED" } } });
+    const byCat = new Map<string, number>();
+    for (const c of cands) byCat.set(c.searchCategory ?? "", (byCat.get(c.searchCategory ?? "") ?? 0) + 1);
+    assert.ok((byCat.get("tools") ?? 0) >= 1 && (byCat.get("automotive") ?? 0) >= 1, `réparties : ${JSON.stringify([...byCat])}`);
+    assert.ok(cands.length <= 4);
   } finally {
     if (saved === undefined) delete process.env.KEEPA_API_KEY;
     else process.env.KEEPA_API_KEY = saved;

@@ -150,8 +150,11 @@ export function sellerRanges(s: FinderSettings, cat: FinderCategory, priority: b
 export type FinderStep = { pass: number; page: number; categoryId: string; sellers: [number, number] };
 
 /** Plan complet d'une recherche (stable pendant toute la recherche, même après une interruption). */
-export function finderPlan(s: FinderSettings): FinderStep[] {
-  const cats = s.categories.filter((c) => c.enabled && c.keepaId != null);
+export function finderPlan(s: FinderSettings, rotation = 0): FinderStep[] {
+  const active = s.categories.filter((c) => c.enabled && c.keepaId != null);
+  // Rotation : la catégorie cherchée en premier change chaque semaine
+  const r = active.length ? ((rotation % active.length) + active.length) % active.length : 0;
+  const cats = [...active.slice(r), ...active.slice(0, r)];
   const steps: FinderStep[] = [];
   FINDER_PASSES.forEach((pass, i) => {
     for (let page = 0; page < s.maxPages; page++)
@@ -159,6 +162,28 @@ export function finderPlan(s: FinderSettings): FinderStep[] {
   });
   return steps;
 }
+
+/** Part de chaque catégorie active dans les leads de la semaine (répartition entre catégories, 1re ronde). */
+export function categoryShare(s: FinderSettings): number {
+  const n = s.categories.filter((c) => c.enabled && c.keepaId != null).length;
+  return n ? Math.ceil(s.weeklyMax / n) : s.weeklyMax;
+}
+
+/** Entrelace par catégorie : le 1er de chaque catégorie, puis le 2e, etc. (2e ronde, places restantes). */
+export function interleaveByCategory<T extends { category: string | null }>(items: T[]): T[] {
+  const groups = new Map<string, T[]>();
+  for (const it of items) {
+    const k = it.category ?? "";
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(it);
+  }
+  const out: T[] = [];
+  for (let i = 0; out.length < items.length; i++) for (const g of groups.values()) if (g[i]) out.push(g[i]);
+  return out;
+}
+
+/** Numéro de semaine (pour faire tourner l'ordre des catégories) à partir de la clé « AAAA-MM-JJ » du lundi */
+export const weekNumber = (week: string) => Math.floor(Date.parse(`${week}T12:00:00Z`) / (7 * 86_400_000)) || 0;
 
 /** Clé d'une suite de pages (une fois la dernière page atteinte, les suivantes sont sautées) */
 export const stepSeries = (st: FinderStep) => `${st.pass}|${st.categoryId}|${st.sellers.join("-")}`;
@@ -441,6 +466,46 @@ export function finderSheetRow(c: CandidateData & { foundAt: Date; lastCheckedAt
     STATUS_LABELS[ev.status],
     localDateKey(checked),
   ];
+}
+
+/** Colonne J de KEEPA SOURCING (« Lien fournisseur », un seul lien) et colonne Z (liens alternatifs, plusieurs) */
+export const FINDER_SHEET_LINK_COL = "J";
+export const FINDER_SHEET_ALT_COL = "Z";
+
+/**
+ * Lien fournisseur lu dans une cellule de la Sheet : le lien de la cellule (lien inséré, HYPERLINK) s'il y en a un,
+ * sinon le texte s'il ressemble à une adresse web (« walmart.ca/… » devient « https://walmart.ca/… »).
+ * Seulement http(s) ; null sinon.
+ */
+export function sheetLink(text: string | null | undefined, hyperlink?: string | null): string | null {
+  for (const raw of [hyperlink, text]) {
+    const v = (raw ?? "").trim();
+    if (!v || v.length > 2000 || /\s/.test(v)) continue;
+    const withScheme = /^https?:\/\//i.test(v) ? v : /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(v) ? `https://${v}` : null;
+    if (!withScheme) continue;
+    try {
+      const u = new URL(withScheme);
+      if ((u.protocol === "https:" || u.protocol === "http:") && u.hostname.includes(".")) return u.toString();
+    } catch {
+      // pas une adresse
+    }
+  }
+  return null;
+}
+
+/**
+ * Tous les liens d'une cellule (colonne Z) : lien de la cellule, liens insérés dans le texte, et adresses tapées
+ * séparées par un retour à la ligne, une espace, une virgule ou un point-virgule. Sans doublon, 20 au plus.
+ */
+export function sheetLinks(text: string | null | undefined, hyperlink?: string | null, inlineLinks: (string | null | undefined)[] = []): string[] {
+  const out: string[] = [];
+  const add = (v: string | null) => {
+    if (v && !out.includes(v) && out.length < 20) out.push(v);
+  };
+  add(sheetLink(null, hyperlink));
+  for (const l of inlineLinks) add(sheetLink(null, l));
+  for (const part of (text ?? "").split(/[\s,;]+/)) add(sheetLink(part));
+  return out;
 }
 
 /** Numéro de ligne d'une plage renvoyée par Sheets (« 'KEEPA SOURCING'!A12:Y12 » → 12). */
