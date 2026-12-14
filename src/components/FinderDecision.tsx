@@ -29,6 +29,8 @@ export function FinderDecision({ candidates, settings, tax, initialStatus, initi
   const [filter, setFilter] = useState<StatusFilter>((STATUSES as readonly string[]).includes(initialStatus ?? "") ? (initialStatus as StatusFilter) : initialAsin ? "ALL" : "TODO");
   const [query, setQuery] = useState(initialAsin ?? "");
   const [category, setCategory] = useState("");
+  // Lien fournisseur : saisi dans l'application, colonne J ou colonne Z de la Sheet
+  const [linkFilter, setLinkFilter] = useState<"" | "WITH" | "WITHOUT">("");
   const categories = useMemo(() => {
     const m = new Map<string, string>();
     for (const c of candidates) if (c.categoryId) m.set(c.categoryId, c.category ?? c.categoryId);
@@ -38,10 +40,12 @@ export function FinderDecision({ candidates, settings, tax, initialStatus, initi
     const q = query.trim().toLowerCase();
     return candidates.filter((c) => {
       if (category && c.categoryId !== category) return false;
+      if (linkFilter && (linkFilter === "WITH") !== !!supplierHref(c)) return false;
       const okStatus = filter === "ALL" ? true : filter === "TODO" ? ["TO_SOURCE", "TO_VERIFY", "QUALIFIED"].includes(c.status) : c.status === filter;
       return okStatus && (!q || c.asin.toLowerCase().includes(q) || (c.data.title ?? "").toLowerCase().includes(q) || (c.data.brand ?? "").toLowerCase().includes(q));
     });
-  }, [candidates, filter, query, category]);
+  }, [candidates, filter, query, category, linkFilter]);
+  const withLinks = useMemo(() => candidates.filter((c) => supplierHref(c)).length, [candidates]);
   const [selected, setSelected] = useState<string | null>(initialAsin ? (candidates.find((c) => c.asin === initialAsin.toUpperCase())?.id ?? null) : null);
   const current = candidates.find((c) => c.id === selected) ?? shown[0] ?? null;
   // Le lead affiché reste sélectionné après un enregistrement (même si la liste change d'ordre)
@@ -71,7 +75,12 @@ export function FinderDecision({ candidates, settings, tax, initialStatus, initi
             {FILTER_LABEL[s]} <span className="tabular-nums opacity-80">{counts[s] ?? 0}</span>
           </button>
         ))}
-        <select className="field ml-auto w-auto py-1.5" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie">
+        <select className="field ml-auto w-auto py-1.5" value={linkFilter} onChange={(e) => setLinkFilter(e.target.value as "" | "WITH" | "WITHOUT")} aria-label="Lien fournisseur">
+          <option value="">Avec ou sans lien</option>
+          <option value="WITH">Avec lien fournisseur ({withLinks})</option>
+          <option value="WITHOUT">Sans lien fournisseur ({candidates.length - withLinks})</option>
+        </select>
+        <select className="field w-auto py-1.5" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie">
           <option value="">Toutes les catégories</option>
           {categories.map(([id, name]) => (
             <option key={id} value={id}>
