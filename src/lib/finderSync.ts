@@ -597,6 +597,22 @@ export async function reconcile(db: Db, settings: FinderSettings, tax: TaxConfig
   }
   if (!sheet) return;
 
+  // Liens fournisseurs saisis dans la colonne J de KEEPA SOURCING : affichés sur le site (une cellule vidée garde le dernier lien)
+  if (sheet.readSupplierLinks) {
+    try {
+      const links = await sheet.readSupplierLinks();
+      for (const c of all) {
+        const url = links.get(c.asin);
+        if (!url || url === c.sheetSupplierUrl) continue;
+        await db.finderCandidate.update({ where: { id: c.id }, data: { sheetSupplierUrl: url, sheetSupplierAt: now } });
+        await db.finderEvent.create({ data: { asin: c.asin, kind: "SHEET", detail: { action: "LINK", url } } });
+        c.sheetSupplierUrl = url;
+      }
+    } catch (e) {
+      console.error("[finder] liens fournisseurs de la Sheet :", e instanceof Error ? e.message : e);
+    }
+  }
+
   const stamp = (c: (typeof all)[number]) => `${STATUS_LABELS[c.status as FinderStatus] ?? c.status}|${localDateKey(c.lastCheckedAt ?? c.enrichedAt ?? c.foundAt)}`;
   const toAppend = all.filter((c) => c.sheetRow == null && c.enrichedAt && c.status !== "REJECTED");
   const toUpdate = all.filter((c) => c.sheetRow != null && c.sheetStatus !== stamp(c));

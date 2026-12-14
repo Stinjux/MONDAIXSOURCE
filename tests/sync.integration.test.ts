@@ -465,6 +465,16 @@ function fakeSheet(otherAsins: string[]) {
         rows[x.row - 2][24] = x.checked;
       }
     },
+    // Colonne J (« Lien fournisseur »), saisie à la main dans la Sheet
+    readSupplierLinks: async () => {
+      const { sheetLink } = await import("../src/lib/finder");
+      const m = new Map<string, string>();
+      for (const r of rows) {
+        const url = sheetLink(String(r[9] ?? ""));
+        if (url) m.set(String(r[1]), url);
+      }
+      return m;
+    },
   };
   return { rows, client };
 }
@@ -534,6 +544,20 @@ test("Keepa Product Finder : recherche reprenable, doublons écartés, statuts, 
     assert.equal(await finder.syncFinderSheetNow(db, sheet.client), true);
     assert.equal(sheet.rows[0][23], "QUALIFIED");
     assert.equal(JSON.stringify(sheet.rows[0].slice(0, 23)), before, "seules Statut et Dernière vérification changent");
+
+    // Lien fournisseur saisi dans la colonne J de la Sheet : lu et affiché sur le site, la Sheet n'est pas réécrite
+    const rowAsin = String(sheet.rows[0][1]);
+    sheet.rows[0][9] = "walmart.ca/ip/123";
+    const withLink = JSON.stringify(sheet.rows[0].slice(0, 23));
+    await finder.syncFinderSheetNow(db, sheet.client);
+    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123");
+    assert.equal(JSON.stringify(sheet.rows[0].slice(0, 23)), withLink);
+    assert.equal(await db.finderEvent.count({ where: { asin: rowAsin, kind: "SHEET" } }), 1);
+    await finder.syncFinderSheetNow(db, sheet.client);
+    assert.equal(await db.finderEvent.count({ where: { asin: rowAsin, kind: "SHEET" } }), 1, "pas de doublon tant que le lien ne change pas");
+    sheet.rows[0][9] = "";
+    await finder.syncFinderSheetNow(db, sheet.client);
+    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123", "une cellule vidée garde le dernier lien");
 
     // Une nouvelle ligne LEADS dont l'ASIN vient de Keepa garde la source KEEPA ; les anciens leads ne changent pas
     await run({ LEADS: [...BASE_LEADS, lead("Produit K1", "B0K0000001", "https://www.canadiantire.ca/k1")], OUT_OF_STOCK: BASE_OOS }, new Date(NOW.getTime() + 3600_000));

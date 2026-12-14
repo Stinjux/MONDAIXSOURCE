@@ -572,6 +572,10 @@ model FinderCandidate {
   sheetSyncedAt DateTime?
   /// Statut écrit en dernier dans la Sheet
   sheetStatus   String?
+  /// Lien fournisseur saisi dans la colonne J (« Lien fournisseur ») de l'onglet KEEPA SOURCING (valeur de la Sheet,
+  /// séparée du lien saisi dans l'application ; une cellule vidée n'efface pas le dernier lien lu)
+  sheetSupplierUrl String?
+  sheetSupplierAt  DateTime?
 
   updatedAt DateTime @updatedAt
 

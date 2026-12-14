@@ -468,6 +468,30 @@ export function finderSheetRow(c: CandidateData & { foundAt: Date; lastCheckedAt
   ];
 }
 
+/** Colonne J de KEEPA SOURCING (« Lien fournisseur ») */
+export const FINDER_SHEET_LINK_COL = "J";
+
+/**
+ * Lien fournisseur lu dans une cellule de la Sheet : le lien de la cellule (lien inséré, HYPERLINK) s'il y en a un,
+ * sinon le texte s'il ressemble à une adresse web (« walmart.ca/… » devient « https://walmart.ca/… »).
+ * Seulement http(s) ; null sinon.
+ */
+export function sheetLink(text: string | null | undefined, hyperlink?: string | null): string | null {
+  for (const raw of [hyperlink, text]) {
+    const v = (raw ?? "").trim();
+    if (!v || v.length > 2000 || /\s/.test(v)) continue;
+    const withScheme = /^https?:\/\//i.test(v) ? v : /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(v) ? `https://${v}` : null;
+    if (!withScheme) continue;
+    try {
+      const u = new URL(withScheme);
+      if ((u.protocol === "https:" || u.protocol === "http:") && u.hostname.includes(".")) return u.toString();
+    } catch {
+      // pas une adresse
+    }
+  }
+  return null;
+}
+
 /** Numéro de ligne d'une plage renvoyée par Sheets (« 'KEEPA SOURCING'!A12:Y12 » → 12). */
 export function rowFromRange(range: string | null | undefined): number | null {
   const m = range?.match(/![A-Z]+(\d+)/);

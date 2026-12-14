@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   evaluateCandidate, finderPlan, finderSelection, finderSheetRow, FINDER_SHEET_HEADER, lastSlot, nextSlot, parseFinderProduct,
-  categoryShare, interleaveByCategory, resolveCategoryIds, rowFromRange, weekNumber, sellerRanges, sourceStats, splitDuplicates, supplierLinks, weeklyRoom, type CandidateData,
+  categoryShare, interleaveByCategory, sheetLink, resolveCategoryIds, rowFromRange, weekNumber, sellerRanges, sourceStats, splitDuplicates, supplierLinks, weeklyRoom, type CandidateData,
 } from "../src/lib/finder";
 import { DEFAULT_FINDER_SETTINGS, MAX_SUPPLIERS, mergeLeadSuppliers, parseFinderSettings, supplierDomain, type FinderSettings } from "../src/lib/finderSettings";
 import { NO_TAX } from "../src/lib/profit";
@@ -259,4 +259,15 @@ test("Catégories variées : part de chaque catégorie, rotation chaque semaine,
     { asin: "b1", category: "beauty" }, { asin: "c1", category: "auto" }, { asin: "c2", category: "auto" },
   ]);
   assert.deepEqual(mixed.map((x) => x.asin), ["a1", "b1", "c1", "a2", "c2", "a3"]);
+});
+
+test("Lien fournisseur de la Sheet (colonne J) : adresse web seulement, lien de la cellule en priorité", () => {
+  assert.equal(sheetLink("https://www.walmart.ca/ip/123"), "https://www.walmart.ca/ip/123");
+  assert.equal(sheetLink("walmart.ca/ip/123"), "https://walmart.ca/ip/123");
+  assert.equal(sheetLink("Walmart", "https://www.walmart.ca/ip/9"), "https://www.walmart.ca/ip/9");
+  assert.equal(sheetLink("  "), null);
+  assert.equal(sheetLink("Canadian Tire"), null);
+  assert.equal(sheetLink("javascript:alert(1)"), null);
+  assert.equal(sheetLink("ftp://x.ca/a"), null);
+  assert.equal(sheetLink("12,99"), null);
 });

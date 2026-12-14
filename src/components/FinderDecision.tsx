@@ -4,9 +4,9 @@
 // exacte est vérifiée point par point. Calcul en direct avec les critères du Finder.
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ExternalLink, RotateCcw, Save, Search, XCircle } from "lucide-react";
+import { ExternalLink, Link2, RotateCcw, Save, Search, XCircle } from "lucide-react";
 import { updateFinderCandidate } from "@/app/(app)/keepa-finder/actions";
-import { evaluateCandidate, type CandidateData } from "@/lib/finder";
+import { evaluateCandidate, sheetLink, type CandidateData } from "@/lib/finder";
 import type { FinderSettings } from "@/lib/finderSettings";
 import type { TaxConfig } from "@/lib/profit";
 import type { CandidateView } from "@/lib/finderQueries";
@@ -97,7 +97,22 @@ export function FinderDecision({ candidates, settings, tax, initialStatus, initi
               {shown.map((c) => (
                 <tr key={c.id} onClick={() => setSelected(c.id)} className={cn("cursor-pointer", current?.id === c.id && "bg-accent-soft")}>
                   <td className="max-w-[280px]">
-                    <div className="truncate font-medium">{c.data.title ?? c.asin}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-medium">{c.data.title ?? c.asin}</span>
+                      {supplierHref(c) && (
+                        <a
+                          href={supplierHref(c)!}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="shrink-0 text-accent hover:text-accent/80"
+                          title={`Lien fournisseur : ${supplierHref(c)}`}
+                          aria-label="Ouvrir le lien fournisseur"
+                        >
+                          <Link2 size={13} />
+                        </a>
+                      )}
+                    </div>
                     <div className="font-mono text-[11px] text-ink-3">
                       {c.asin} · {c.category ?? "—"}
                     </div>
@@ -125,6 +140,16 @@ export function FinderDecision({ candidates, settings, tax, initialStatus, initi
     </div>
   );
 }
+
+/** Lien fournisseur à ouvrir : celui saisi dans l'application, sinon celui de la colonne J de la Sheet */
+const supplierHref = (c: CandidateView) => sheetLink(c.data.supplierUrl) ?? c.sheetSupplierUrl;
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+};
 
 const numOrNull = (v: string) => {
   const n = Number(v.replace(",", ".").replace(/[^\d.]/g, ""));
@@ -243,6 +268,35 @@ function Detail({ c, settings, tax }: { c: CandidateView; settings: FinderSettin
         </dl>
       </section>
 
+      {(c.sheetSupplierUrl || sheetLink(c.data.supplierUrl)) && (
+        <section className="rounded-md border border-accent/30 bg-accent-soft px-3 py-2">
+          <h3 className="mb-1 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Lien fournisseur</h3>
+          <ul className="space-y-1 text-sm">
+            {c.sheetSupplierUrl && (
+              <li className="flex flex-wrap items-center gap-x-2">
+                <a className="link inline-flex items-center gap-1 font-medium break-all" href={c.sheetSupplierUrl} target="_blank" rel="noreferrer" title={c.sheetSupplierUrl}>
+                  {hostOf(c.sheetSupplierUrl)} <ExternalLink size={12} />
+                </a>
+                <span className="text-[11px] text-ink-3">Sheet KEEPA SOURCING, colonne J</span>
+                {!form.supplierUrl.trim() && (
+                  <button type="button" className="link text-[11px]" onClick={() => setForm({ ...form, supplierUrl: c.sheetSupplierUrl! })}>
+                    utiliser ce lien ci-dessous
+                  </button>
+                )}
+              </li>
+            )}
+            {sheetLink(c.data.supplierUrl) && sheetLink(c.data.supplierUrl) !== c.sheetSupplierUrl && (
+              <li className="flex flex-wrap items-center gap-x-2">
+                <a className="link inline-flex items-center gap-1 font-medium break-all" href={sheetLink(c.data.supplierUrl)!} target="_blank" rel="noreferrer" title={c.data.supplierUrl ?? ""}>
+                  {hostOf(sheetLink(c.data.supplierUrl)!)} <ExternalLink size={12} />
+                </a>
+                <span className="text-[11px] text-ink-3">saisi dans l&apos;application</span>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
+
       <section>
         <h3 className="mb-1.5 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Chercher chez les fournisseurs</h3>
         {c.links.length ? (
@@ -286,7 +340,14 @@ function Detail({ c, settings, tax }: { c: CandidateView; settings: FinderSettin
         </label>
         <label className="text-xs text-ink-2 sm:col-span-2">
           Lien fournisseur
-          <input className="field mt-0.5" value={form.supplierUrl} onChange={(e) => setForm({ ...form, supplierUrl: e.target.value })} placeholder="https://…" />
+          <span className="mt-0.5 flex items-center gap-2">
+            <input className="field" value={form.supplierUrl} onChange={(e) => setForm({ ...form, supplierUrl: e.target.value })} placeholder="https://…" />
+            {sheetLink(form.supplierUrl) && (
+              <a className="btn-ghost shrink-0 px-2 py-1 text-xs" href={sheetLink(form.supplierUrl)!} target="_blank" rel="noreferrer" title="Ouvrir le lien">
+                Ouvrir <ExternalLink size={11} />
+              </a>
+            )}
+          </span>
         </label>
         <label className="text-xs text-ink-2">
           Frais Amazon vérifiés ($, si différents)
