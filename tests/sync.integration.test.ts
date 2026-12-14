@@ -467,11 +467,12 @@ function fakeSheet(otherAsins: string[]) {
     },
     // Colonne J (« Lien fournisseur »), saisie à la main dans la Sheet
     readSupplierLinks: async () => {
-      const { sheetLink } = await import("../src/lib/finder");
-      const m = new Map<string, string>();
+      const { sheetLink, sheetLinks } = await import("../src/lib/finder");
+      const m = new Map<string, { url: string | null; alts: string[] }>();
       for (const r of rows) {
         const url = sheetLink(String(r[9] ?? ""));
-        if (url) m.set(String(r[1]), url);
+        const alts = sheetLinks(String(r[25] ?? "")).filter((u) => u !== url);
+        if (url || alts.length) m.set(String(r[1]), { url, alts });
       }
       return m;
     },
@@ -558,6 +559,11 @@ test("Keepa Product Finder : recherche reprenable, doublons écartés, statuts, 
     sheet.rows[0][9] = "";
     await finder.syncFinderSheetNow(db, sheet.client);
     assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123", "une cellule vidée garde le dernier lien");
+    // Colonne Z : liens alternatifs (plusieurs)
+    sheet.rows[0][25] = "https://www.homedepot.ca/p/1\ncanadiantire.ca/x, https://www.homedepot.ca/p/1";
+    await finder.syncFinderSheetNow(db, sheet.client);
+    assert.deepEqual((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetAltUrls, ["https://www.homedepot.ca/p/1", "https://canadiantire.ca/x"]);
+    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123");
 
     // Une nouvelle ligne LEADS dont l'ASIN vient de Keepa garde la source KEEPA ; les anciens leads ne changent pas
     await run({ LEADS: [...BASE_LEADS, lead("Produit K1", "B0K0000001", "https://www.canadiantire.ca/k1")], OUT_OF_STOCK: BASE_OOS }, new Date(NOW.getTime() + 3600_000));

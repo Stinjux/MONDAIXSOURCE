@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   evaluateCandidate, finderPlan, finderSelection, finderSheetRow, FINDER_SHEET_HEADER, lastSlot, nextSlot, parseFinderProduct,
-  categoryShare, interleaveByCategory, sheetLink, resolveCategoryIds, rowFromRange, weekNumber, sellerRanges, sourceStats, splitDuplicates, supplierLinks, weeklyRoom, type CandidateData,
+  categoryShare, interleaveByCategory, sheetLink, sheetLinks, resolveCategoryIds, rowFromRange, weekNumber, sellerRanges, sourceStats, splitDuplicates, supplierLinks, weeklyRoom, type CandidateData,
 } from "../src/lib/finder";
 import { DEFAULT_FINDER_SETTINGS, MAX_SUPPLIERS, mergeLeadSuppliers, parseFinderSettings, supplierDomain, type FinderSettings } from "../src/lib/finderSettings";
 import { NO_TAX } from "../src/lib/profit";
@@ -270,4 +270,8 @@ test("Lien fournisseur de la Sheet (colonne J) : adresse web seulement, lien de 
   assert.equal(sheetLink("javascript:alert(1)"), null);
   assert.equal(sheetLink("ftp://x.ca/a"), null);
   assert.equal(sheetLink("12,99"), null);
+  // Colonne Z : plusieurs liens
+  assert.deepEqual(sheetLinks("https://a.ca/1\nb.ca/2 ; https://a.ca/1, note", null, ["https://c.ca/3"]), ["https://c.ca/3", "https://a.ca/1", "https://b.ca/2"]);
+  assert.deepEqual(sheetLinks("Walmart", "https://walmart.ca/x"), ["https://walmart.ca/x"]);
+  assert.deepEqual(sheetLinks(""), []);
 });

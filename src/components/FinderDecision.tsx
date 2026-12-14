@@ -142,7 +142,7 @@ export function FinderDecision({ candidates, settings, tax, initialStatus, initi
 }
 
 /** Lien fournisseur à ouvrir : celui saisi dans l'application, sinon celui de la colonne J de la Sheet */
-const supplierHref = (c: CandidateView) => sheetLink(c.data.supplierUrl) ?? c.sheetSupplierUrl;
+const supplierHref = (c: CandidateView) => sheetLink(c.data.supplierUrl) ?? c.sheetSupplierUrl ?? c.sheetAltUrls[0] ?? null;
 const hostOf = (url: string) => {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -268,7 +268,7 @@ function Detail({ c, settings, tax }: { c: CandidateView; settings: FinderSettin
         </dl>
       </section>
 
-      {(c.sheetSupplierUrl || sheetLink(c.data.supplierUrl)) && (
+      {(c.sheetSupplierUrl || c.sheetAltUrls.length > 0 || sheetLink(c.data.supplierUrl)) && (
         <section className="rounded-md border border-accent/30 bg-accent-soft px-3 py-2">
           <h3 className="mb-1 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Lien fournisseur</h3>
           <ul className="space-y-1 text-sm">
@@ -283,6 +283,16 @@ function Detail({ c, settings, tax }: { c: CandidateView; settings: FinderSettin
                     utiliser ce lien ci-dessous
                   </button>
                 )}
+              </li>
+            )}
+            {c.sheetAltUrls.length > 0 && (
+              <li className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-[11px] text-ink-3">Liens alternatifs (colonne Z) :</span>
+                {c.sheetAltUrls.map((u) => (
+                  <a key={u} className="link inline-flex items-center gap-1 text-sm break-all" href={u} target="_blank" rel="noreferrer" title={u}>
+                    {hostOf(u)} <ExternalLink size={11} />
+                  </a>
+                ))}
               </li>
             )}
             {sheetLink(c.data.supplierUrl) && sheetLink(c.data.supplierUrl) !== c.sheetSupplierUrl && (

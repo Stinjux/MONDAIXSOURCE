@@ -597,16 +597,21 @@ export async function reconcile(db: Db, settings: FinderSettings, tax: TaxConfig
   }
   if (!sheet) return;
 
-  // Liens fournisseurs saisis dans la colonne J de KEEPA SOURCING : affichés sur le site (une cellule vidée garde le dernier lien)
+  // Liens fournisseurs saisis dans KEEPA SOURCING (J : lien principal, Z : liens alternatifs) : affichés sur le site
+  // (une cellule vidée garde les derniers liens lus)
   if (sheet.readSupplierLinks) {
     try {
       const links = await sheet.readSupplierLinks();
       for (const c of all) {
-        const url = links.get(c.asin);
-        if (!url || url === c.sheetSupplierUrl) continue;
-        await db.finderCandidate.update({ where: { id: c.id }, data: { sheetSupplierUrl: url, sheetSupplierAt: now } });
-        await db.finderEvent.create({ data: { asin: c.asin, kind: "SHEET", detail: { action: "LINK", url } } });
-        c.sheetSupplierUrl = url;
+        const l = links.get(c.asin);
+        if (!l) continue;
+        const data: { sheetSupplierUrl?: string; sheetAltUrls?: string[] } = {};
+        if (l.url && l.url !== c.sheetSupplierUrl) data.sheetSupplierUrl = l.url;
+        const prevAlts = Array.isArray(c.sheetAltUrls) ? (c.sheetAltUrls as string[]) : [];
+        if (l.alts.length && JSON.stringify(l.alts) !== JSON.stringify(prevAlts)) data.sheetAltUrls = l.alts;
+        if (!Object.keys(data).length) continue;
+        await db.finderCandidate.update({ where: { id: c.id }, data: { ...data, sheetSupplierAt: now } });
+        await db.finderEvent.create({ data: { asin: c.asin, kind: "SHEET", detail: { action: "LINK", ...data } } });
       }
     } catch (e) {
       console.error("[finder] liens fournisseurs de la Sheet :", e instanceof Error ? e.message : e);

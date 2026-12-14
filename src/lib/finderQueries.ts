@@ -28,6 +28,8 @@ export type CandidateView = {
   sheetRow: number | null;
   /** Lien fournisseur de la colonne J de KEEPA SOURCING (dernier lu) */
   sheetSupplierUrl: string | null;
+  /** Liens alternatifs de la colonne Z */
+  sheetAltUrls: string[];
   sheetSupplierAt: string | null;
 };
 
@@ -59,6 +61,7 @@ export async function loadCandidates(settings?: FinderSettings): Promise<Candida
       updatedBy: r.updatedBy,
       sheetRow: r.sheetRow,
       sheetSupplierUrl: r.sheetSupplierUrl,
+      sheetAltUrls: Array.isArray(r.sheetAltUrls) ? (r.sheetAltUrls as unknown[]).filter((u): u is string => typeof u === "string") : [],
       sheetSupplierAt: iso(r.sheetSupplierAt),
     };
   });

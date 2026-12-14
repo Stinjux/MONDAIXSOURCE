@@ -576,6 +576,8 @@ model FinderCandidate {
   /// séparée du lien saisi dans l'application ; une cellule vidée n'efface pas le dernier lien lu)
   sheetSupplierUrl String?
   sheetSupplierAt  DateTime?
+  /// Liens fournisseurs alternatifs de la colonne Z de KEEPA SOURCING (liste d'adresses ; une cellule vidée garde la dernière liste lue)
+  sheetAltUrls     Json?
 
   updatedAt DateTime @updatedAt
 

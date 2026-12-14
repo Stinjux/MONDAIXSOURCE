@@ -468,8 +468,9 @@ export function finderSheetRow(c: CandidateData & { foundAt: Date; lastCheckedAt
   ];
 }
 
-/** Colonne J de KEEPA SOURCING (« Lien fournisseur ») */
+/** Colonne J de KEEPA SOURCING (« Lien fournisseur », un seul lien) et colonne Z (liens alternatifs, plusieurs) */
 export const FINDER_SHEET_LINK_COL = "J";
+export const FINDER_SHEET_ALT_COL = "Z";
 
 /**
  * Lien fournisseur lu dans une cellule de la Sheet : le lien de la cellule (lien inséré, HYPERLINK) s'il y en a un,
@@ -490,6 +491,21 @@ export function sheetLink(text: string | null | undefined, hyperlink?: string | 
     }
   }
   return null;
+}
+
+/**
+ * Tous les liens d'une cellule (colonne Z) : lien de la cellule, liens insérés dans le texte, et adresses tapées
+ * séparées par un retour à la ligne, une espace, une virgule ou un point-virgule. Sans doublon, 20 au plus.
+ */
+export function sheetLinks(text: string | null | undefined, hyperlink?: string | null, inlineLinks: (string | null | undefined)[] = []): string[] {
+  const out: string[] = [];
+  const add = (v: string | null) => {
+    if (v && !out.includes(v) && out.length < 20) out.push(v);
+  };
+  add(sheetLink(null, hyperlink));
+  for (const l of inlineLinks) add(sheetLink(null, l));
+  for (const part of (text ?? "").split(/[\s,;]+/)) add(sheetLink(part));
+  return out;
 }
 
 /** Numéro de ligne d'une plage renvoyée par Sheets (« 'KEEPA SOURCING'!A12:Y12 » → 12). */

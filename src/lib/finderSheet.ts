@@ -1,6 +1,7 @@
 // Keepa Product Finder : onglet « KEEPA SOURCING » du fichier MondaixSource (le fichier LEADS_SHEET_ID).
 //
-// Lecture : la colonne J (« Lien fournisseur ») est lue pour afficher sur le site le lien saisi dans la Sheet.
+// Lecture : la colonne J (« Lien fournisseur », un lien) et la colonne Z (liens alternatifs) sont lues pour afficher
+// sur le site les liens saisis dans la Sheet.
 //
 // Garanties :
 //  * Aucun nouveau fichier : l'onglet est ajouté à la fin du fichier existant s'il manque (le premier
@@ -13,7 +14,9 @@
 
 import { google } from "googleapis";
 import { credentials, quoteTab, sheetConfig } from "./google";
-import { FINDER_SHEET_HEADER, FINDER_SHEET_LINK_COL, FINDER_SHEET_TAB, sheetLink, type SheetCell } from "./finder";
+import { FINDER_SHEET_ALT_COL, FINDER_SHEET_HEADER, FINDER_SHEET_LINK_COL, FINDER_SHEET_TAB, sheetLink, sheetLinks, type SheetCell } from "./finder";
+
+export type SheetSupplierLinks = { url: string | null; alts: string[] };
 
 export type FinderSheetClient = {
   /** ASIN → numéro de ligne dans l'onglet KEEPA SOURCING (crée l'onglet et l'en-tête s'il manque) */
@@ -24,8 +27,8 @@ export type FinderSheetClient = {
   append(rows: SheetCell[][]): Promise<number | null>;
   /** Met à jour Statut et Dernière vérification de lignes existantes */
   updateStatus(updates: { row: number; status: string; checked: string }[]): Promise<void>;
-  /** ASIN → lien fournisseur de la colonne J (lecture seule ; onglet absent = vide) */
-  readSupplierLinks?(): Promise<Map<string, string>>;
+  /** ASIN → lien fournisseur de la colonne J et liens alternatifs de la colonne Z (lecture seule ; onglet absent = vide) */
+  readSupplierLinks?(): Promise<Map<string, SheetSupplierLinks>>;
 };
 
 const ASIN_RE = /\b(B0[A-Z0-9]{8})\b/g;
@@ -103,20 +106,23 @@ export function googleFinderSheet(): FinderSheetClient | null {
       }),
     readSupplierLinks: () =>
       wrap(async () => {
-        const map = new Map<string, string>();
+        const map = new Map<string, SheetSupplierLinks>();
         if (!(await tabs()).includes(FINDER_SHEET_TAB)) return map;
-        // Valeur affichée et lien de la cellule (un lien inséré peut avoir un autre texte que l'adresse)
+        // Valeur affichée et liens de la cellule (un lien inséré peut avoir un autre texte que l'adresse)
         const res = await sheets().spreadsheets.get({
           spreadsheetId: id,
-          ranges: [`${tab}!B2:B`, `${tab}!${FINDER_SHEET_LINK_COL}2:${FINDER_SHEET_LINK_COL}`],
-          fields: "sheets(data(rowData(values(formattedValue,hyperlink))))",
+          ranges: [`${tab}!B2:B`, `${tab}!${FINDER_SHEET_LINK_COL}2:${FINDER_SHEET_LINK_COL}`, `${tab}!${FINDER_SHEET_ALT_COL}2:${FINDER_SHEET_ALT_COL}`],
+          fields: "sheets(data(rowData(values(formattedValue,hyperlink,textFormatRuns(format(link(uri)))))))",
         });
-        const [asins, links] = res.data.sheets?.[0]?.data ?? [];
+        const [asins, main, alt] = res.data.sheets?.[0]?.data ?? [];
         (asins?.rowData ?? []).forEach((r, i) => {
           const asin = String(r.values?.[0]?.formattedValue ?? "").trim().toUpperCase();
-          const cell = links?.rowData?.[i]?.values?.[0];
-          const url = cell ? sheetLink(cell.formattedValue, cell.hyperlink) : null;
-          if (/^[A-Z0-9]{10}$/.test(asin) && url && !map.has(asin)) map.set(asin, url);
+          if (!/^[A-Z0-9]{10}$/.test(asin) || map.has(asin)) return;
+          const j = main?.rowData?.[i]?.values?.[0];
+          const z = alt?.rowData?.[i]?.values?.[0];
+          const url = j ? sheetLink(j.formattedValue, j.hyperlink) : null;
+          const alts = z ? sheetLinks(z.formattedValue, z.hyperlink, (z.textFormatRuns ?? []).map((t) => t.format?.link?.uri)).filter((u) => u !== url) : [];
+          if (url || alts.length) map.set(asin, { url, alts });
         });
         return map;
       }),
