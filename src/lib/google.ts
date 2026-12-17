@@ -1,6 +1,6 @@
 import { google } from "googleapis";
 import { FINDER_SHEET_TAB } from "./finder";
-import type { SheetSource } from "./normalize";
+import { extractAsin, type SheetSource } from "./normalize";
 
 /** Sheets lues : LEADS, OUT OF STOCK et COMMANDES (commandes passées chez les fournisseurs) */
 export type SheetName = SheetSource | "ORDERS";
@@ -80,6 +80,17 @@ export function resolveRange(range: string, tabs: string[]): string | null {
   return null;
 }
 
+/**
+ * Plusieurs onglets possibles (ex. « Feuille 1 » et « Courriels envoyés ») : on garde le seul dont les premières lignes
+ * ressemblent à des produits (en-tête « ASIN » ou un ASIN en colonne B). Aucun ou plusieurs : on ne devine pas (null).
+ */
+export function pickProductTab(samples: { tab: string; rows: string[][] }[]): string | null {
+  const looksLikeProducts = (rows: string[][]) =>
+    rows.some((r) => /^asin$/i.test((r[1] ?? "").trim()) || extractAsin(r[1], r[2]) !== null);
+  const found = samples.filter((s) => looseName(s.tab) !== looseName(FINDER_SHEET_TAB) && looksLikeProducts(s.rows));
+  return found.length === 1 ? found[0].tab : null;
+}
+
 /** Lit toutes les lignes d'une Sheet (valeurs formatées, comme affichées). */
 export async function readSheet(source: SheetName): Promise<string[][]> {
   const { id, range, idVar } = sheetConfig(source);
@@ -115,6 +126,18 @@ export async function readSheet(source: SheetName): Promise<string[][]> {
       const fixed = resolveRange(range, tabs);
       if (fixed && fixed !== range) return await read(fixed);
       const cols = range.slice(range.lastIndexOf("!") + 1);
+      if (source !== "ORDERS") {
+        // Plusieurs onglets : on regarde les premières lignes de chacun pour trouver celui des produits
+        const candidates = tabs.filter((t) => looseName(t) !== looseName(FINDER_SHEET_TAB));
+        const sample = await api.spreadsheets.values
+          .batchGet({ spreadsheetId: id, ranges: candidates.map((t) => `${quoteTab(t)}!A1:C6`), valueRenderOption: "FORMATTED_VALUE" })
+          .catch(() => null);
+        const rows = sample?.data.valueRanges ?? [];
+        const tab = pickProductTab(
+          candidates.map((t, i) => ({ tab: t, rows: (rows[i]?.values ?? []).map((r) => r.map((c) => (c == null ? "" : String(c)))) })),
+        );
+        if (tab) return await read(`${quoteTab(tab)}!${cols}`);
+      }
       const rangeVar = `${PREFIX[source]}_SHEET_RANGE`;
       throw new Error(
         `Onglet introuvable pour ${source} (« ${range} »). Onglets de ce fichier : ${tabs.map((t) => `« ${t} »`).join(", ")}. ` +
