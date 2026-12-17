@@ -108,6 +108,25 @@ export async function updateFinderCandidate(id: string, input: FinderPatchInput)
   }
 }
 
+/** Buy Keepa Decision : relit tout de suite les liens fournisseurs (colonnes J et Z) de l'onglet KEEPA SOURCING. */
+export async function refreshFinderSheetAction(): Promise<Result> {
+  try {
+    await guard();
+    const { refreshFinderSheet } = await import("@/lib/finderSync");
+    const r = await refreshFinderSheet();
+    refresh();
+    if (!r.ok)
+      return {
+        ok: false,
+        error: r.reason === "BUSY" ? "Keepa travaille en ce moment : réessayez dans une minute" : "Sheet non configurée (LEADS_SHEET_ID ou compte de service Google manquant sur Railway)",
+      };
+    if (r.error) return { ok: false, error: `Lecture de la Sheet impossible : ${r.error}` };
+    return { ok: true, message: r.changed ? `Sheet relue : ${r.changed} lead(s) avec des liens mis à jour` : "Sheet relue : les liens sont déjà à jour" };
+  } catch (e) {
+    return fail(e, "Rafraîchissement impossible");
+  }
+}
+
 type CategoryOption = { catId: number; name: string; parent: number; root: boolean };
 
 /** Relit la liste des catégories d'Amazon.ca chez Keepa (1 jeton). */

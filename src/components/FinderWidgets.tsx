@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Pause, Play, Power, Square } from "lucide-react";
-import { runFinderNow, setFinderEnabled, stopFinder } from "@/app/(app)/keepa-finder/actions";
+import { Pause, Play, Power, RefreshCw, Square } from "lucide-react";
+import { refreshFinderSheetAction, runFinderNow, setFinderEnabled, stopFinder } from "@/app/(app)/keepa-finder/actions";
 import { Badge, cn } from "./ui";
 import { cad, pct } from "@/lib/format";
 import { REVIEW_LABELS, type ReviewStatus } from "@/lib/labels";
@@ -23,6 +23,19 @@ function useAction() {
       router.refresh();
     });
   return { msg, pending, run };
+}
+
+/** Buy Keepa Decision : relire maintenant les liens fournisseurs de KEEPA SOURCING (sinon toutes les 15 minutes). */
+export function FinderSheetRefresh() {
+  const { msg, pending, run } = useAction();
+  return (
+    <div className="flex flex-col items-end gap-1.5">
+      <button type="button" className="btn-ghost" disabled={pending} onClick={() => run(refreshFinderSheetAction)} title="Relit les colonnes J et Z de l'onglet KEEPA SOURCING : un lien retiré de la Sheet disparaît du site">
+        <RefreshCw size={15} className={cn(pending && "animate-spin")} /> {pending ? "Lecture de la Sheet…" : "Rafraîchir depuis la Sheet"}
+      </button>
+      {msg && <p className={cn("text-xs", msg.ok ? "text-good" : "text-critical")}>{msg.text}</p>}
+    </div>
+  );
 }
 
 export function FinderControls({ running, enabled, configured }: { running: boolean; enabled: boolean; configured: boolean }) {

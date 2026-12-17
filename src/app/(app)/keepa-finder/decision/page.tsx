@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/ui";
 import { FinderDecision } from "@/components/FinderDecision";
+import { FinderSheetRefresh } from "@/components/FinderWidgets";
 import { loadCandidates } from "@/lib/finderQueries";
 import { getFinderSettings, syncSuppliersFromLeads } from "@/lib/finderSync";
 import { getTaxConfig } from "@/lib/settings";
@@ -19,6 +20,7 @@ export default async function BuyKeepaDecisionPage({ searchParams }: { searchPar
         eyebrow="Keepa Product Finder"
         title="Buy Keepa Decision"
         description="Leads trouvés par Keepa : cherchez le produit chez les fournisseurs, saisissez le prix et le lien, vérifiez la correspondance exacte. Les critères de cet écran sont ceux du Finder (paramètres), séparés de vos critères d'achat de Buy Decisions."
+        actions={<FinderSheetRefresh />}
       />
       <FinderDecision candidates={candidates} settings={settings} tax={tax} initialStatus={sp.status} initialAsin={sp.asin} />
     </>
