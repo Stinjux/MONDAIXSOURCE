@@ -110,3 +110,16 @@ test("plage : onglet corrigé automatiquement si sans ambiguïté", async () => 
   assert.equal(resolveRange("LEADS!A:J", ["Feuille 1", "KEEPA SOURCING"]), "'Feuille 1'!A:J");
   assert.equal(resolveRange("LEADS!A:J", ["Feuille 1", "Feuille 2", "KEEPA SOURCING"]), null);
 });
+
+test("plage : plusieurs onglets, on garde le seul qui contient des produits", async () => {
+  const { pickProductTab } = await import("../src/lib/google");
+  const leads = { tab: "Feuille 1", rows: [["Date", "ASIN", "Lien Amazon"], ["2026-12-01", "B0BPC6WQLC", ""]] };
+  const mails = { tab: "Courriels envoyés", rows: [["Date", "Destinataire", "Objet"], ["2026-12-02", "contact@exemple.ca", "Demande de prix"]] };
+  const finder = { tab: "KEEPA SOURCING", rows: [["Date", "ASIN"], ["2026-12-01", "B0C1234567"]] };
+  assert.equal(pickProductTab([leads, finder, mails]), "Feuille 1");
+  // Sans en-tête, un ASIN en colonne B (ou un lien Amazon en colonne C) suffit
+  assert.equal(pickProductTab([{ tab: "Feuille 1", rows: [["", "", "https://www.amazon.ca/dp/B0BPC6WQLC"]] }, mails]), "Feuille 1");
+  // Deux onglets de produits, ou aucun : on ne devine pas
+  assert.equal(pickProductTab([leads, { ...leads, tab: "Archive" }, mails]), null);
+  assert.equal(pickProductTab([mails, finder]), null);
+});
