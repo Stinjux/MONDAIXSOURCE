@@ -472,7 +472,7 @@ function fakeSheet(otherAsins: string[]) {
       for (const r of rows) {
         const url = sheetLink(String(r[9] ?? ""));
         const alts = sheetLinks(String(r[25] ?? "")).filter((u) => u !== url);
-        if (url || alts.length) m.set(String(r[1]), { url, alts });
+        m.set(String(r[1]), { url, alts });
       }
       return m;
     },
@@ -556,13 +556,23 @@ test("Keepa Product Finder : recherche reprenable, doublons écartés, statuts, 
     assert.equal(await db.finderEvent.count({ where: { asin: rowAsin, kind: "SHEET" } }), 1);
     await finder.syncFinderSheetNow(db, sheet.client);
     assert.equal(await db.finderEvent.count({ where: { asin: rowAsin, kind: "SHEET" } }), 1, "pas de doublon tant que le lien ne change pas");
+    // Lien effacé de la Sheet : il disparaît du site (bouton Rafraîchir), l'ancien lien reste dans l'historique
     sheet.rows[0][9] = "";
+    assert.deepEqual(await finder.refreshFinderSheet(db, sheet.client), { ok: true, changed: 1 });
+    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, null, "lien retiré de la Sheet = retiré du site");
+    const removed = await db.finderEvent.findFirstOrThrow({ where: { asin: rowAsin, kind: "SHEET" }, orderBy: { at: "desc" } });
+    assert.deepEqual((removed.detail as { previous: unknown }).previous, { sheetSupplierUrl: "https://walmart.ca/ip/123", sheetAltUrls: [] });
+    assert.deepEqual(await finder.refreshFinderSheet(db, sheet.client), { ok: true, changed: 0 });
+    assert.deepEqual(await finder.refreshFinderSheet(db, null), { ok: false, reason: "NO_SHEET" });
+    sheet.rows[0][9] = "walmart.ca/ip/123";
     await finder.syncFinderSheetNow(db, sheet.client);
-    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123", "une cellule vidée garde le dernier lien");
     // Colonne Z : liens alternatifs (plusieurs)
     sheet.rows[0][25] = "https://www.homedepot.ca/p/1\ncanadiantire.ca/x, https://www.homedepot.ca/p/1";
     await finder.syncFinderSheetNow(db, sheet.client);
     assert.deepEqual((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetAltUrls, ["https://www.homedepot.ca/p/1", "https://canadiantire.ca/x"]);
+    assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123");
+    // Onglet lu vide (lecture incomplète) : aucun lien n'est retiré
+    assert.deepEqual(await finder.refreshFinderSheet(db, { ...sheet.client, readSupplierLinks: async () => new Map() }), { ok: true, changed: 0 });
     assert.equal((await db.finderCandidate.findUniqueOrThrow({ where: { asin: rowAsin } })).sheetSupplierUrl, "https://walmart.ca/ip/123");
 
     // Une nouvelle ligne LEADS dont l'ASIN vient de Keepa garde la source KEEPA ; les anciens leads ne changent pas

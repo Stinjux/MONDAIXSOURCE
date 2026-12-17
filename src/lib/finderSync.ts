@@ -579,6 +579,41 @@ export async function saveEnrichment(db: Db, id: string, p: FinderProduct | null
   if (ev.status !== before.status) await db.finderEvent.create({ data: { runId, asin: before.asin, kind: "STATUS", detail: { from: before.status, to: ev.status, reasons } } });
 }
 
+/**
+ * Liens fournisseurs saisis dans KEEPA SOURCING (J : lien principal, Z : liens alternatifs), affichés sur le site
+ * tels qu'ils sont dans la Sheet : un lien retiré de la Sheet (cellule vidée ou ligne supprimée) disparaît du site.
+ * Les anciens liens restent dans l'historique (événement SHEET « LINK » avec `previous`). Onglet lu vide : rien n'est touché.
+ */
+type CandidateRow = Awaited<ReturnType<Db["finderCandidate"]["findMany"]>>[number];
+async function syncSheetLinks(db: Db, all: CandidateRow[], sheet: FinderSheetClient, now: Date): Promise<{ changed: number; error?: string }> {
+  if (!sheet.readSupplierLinks) return { changed: 0 };
+  try {
+    const links = await sheet.readSupplierLinks();
+    if (!links.size) return { changed: 0 };
+    let changed = 0;
+    for (const c of all) {
+      const l = links.get(c.asin);
+      const url = l?.url ?? null;
+      const alts = l?.alts ?? [];
+      const prevAlts = Array.isArray(c.sheetAltUrls) ? (c.sheetAltUrls as string[]) : [];
+      const data: { sheetSupplierUrl?: string | null; sheetAltUrls?: string[] } = {};
+      if (url !== (c.sheetSupplierUrl ?? null)) data.sheetSupplierUrl = url;
+      if (JSON.stringify(alts) !== JSON.stringify(prevAlts)) data.sheetAltUrls = alts;
+      if (!Object.keys(data).length) continue;
+      await db.finderCandidate.update({ where: { id: c.id }, data: { ...data, sheetSupplierAt: now } });
+      await db.finderEvent.create({
+        data: { asin: c.asin, kind: "SHEET", detail: { action: "LINK", ...data, previous: { sheetSupplierUrl: c.sheetSupplierUrl ?? null, sheetAltUrls: prevAlts }, ...(l ? {} : { rowMissing: true }) } },
+      });
+      changed++;
+    }
+    return { changed };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : "Erreur Google Sheets";
+    console.error("[finder] liens fournisseurs de la Sheet :", error);
+    return { changed: 0, error };
+  }
+}
+
 /** Statuts à jour (critères actuels, saisies manuelles) puis écriture dans l'onglet KEEPA SOURCING. */
 export async function reconcile(db: Db, settings: FinderSettings, tax: TaxConfig, sheet: FinderSheetClient | null, now: Date) {
   const all = await db.finderCandidate.findMany();
@@ -597,26 +632,7 @@ export async function reconcile(db: Db, settings: FinderSettings, tax: TaxConfig
   }
   if (!sheet) return;
 
-  // Liens fournisseurs saisis dans KEEPA SOURCING (J : lien principal, Z : liens alternatifs) : affichés sur le site
-  // (une cellule vidée garde les derniers liens lus)
-  if (sheet.readSupplierLinks) {
-    try {
-      const links = await sheet.readSupplierLinks();
-      for (const c of all) {
-        const l = links.get(c.asin);
-        if (!l) continue;
-        const data: { sheetSupplierUrl?: string; sheetAltUrls?: string[] } = {};
-        if (l.url && l.url !== c.sheetSupplierUrl) data.sheetSupplierUrl = l.url;
-        const prevAlts = Array.isArray(c.sheetAltUrls) ? (c.sheetAltUrls as string[]) : [];
-        if (l.alts.length && JSON.stringify(l.alts) !== JSON.stringify(prevAlts)) data.sheetAltUrls = l.alts;
-        if (!Object.keys(data).length) continue;
-        await db.finderCandidate.update({ where: { id: c.id }, data: { ...data, sheetSupplierAt: now } });
-        await db.finderEvent.create({ data: { asin: c.asin, kind: "SHEET", detail: { action: "LINK", ...data } } });
-      }
-    } catch (e) {
-      console.error("[finder] liens fournisseurs de la Sheet :", e instanceof Error ? e.message : e);
-    }
-  }
+  await syncSheetLinks(db, all, sheet, now);
 
   const stamp = (c: (typeof all)[number]) => `${STATUS_LABELS[c.status as FinderStatus] ?? c.status}|${localDateKey(c.lastCheckedAt ?? c.enrichedAt ?? c.foundAt)}`;
   const toAppend = all.filter((c) => c.sheetRow == null && c.enrichedAt && c.status !== "REJECTED");
@@ -716,6 +732,25 @@ export async function updateCandidate(id: string, patch: CandidatePatch, actor: 
 }
 
 /** Écrit tout de suite dans la Sheet (sinon fait au prochain passage) ; ne fait rien si un passage est en cours. */
+/**
+ * Bouton « Rafraîchir depuis la Sheet » (Buy Keepa Decision) : relit tout de suite les liens J et Z de KEEPA SOURCING,
+ * puis met les statuts de l'onglet à jour. `busy` : une recherche Keepa tient le verrou, réessayer dans une minute.
+ */
+export async function refreshFinderSheet(db: Db = defaultDb, sheet?: FinderSheetClient | null): Promise<{ ok: false; reason: "NO_SHEET" | "BUSY" } | { ok: true; changed: number; error?: string }> {
+  const client = sheet === undefined ? (await import("./finderSheet")).googleFinderSheet() : sheet;
+  if (!client) return { ok: false, reason: "NO_SHEET" };
+  if (!(await acquireLock(db))) return { ok: false, reason: "BUSY" };
+  try {
+    const all = await db.finderCandidate.findMany();
+    const now = new Date();
+    const links = await syncSheetLinks(db, all, client, now);
+    await reconcile(db, await getFinderSettings(db), await loadTax(db), client, now);
+    return { ok: true, ...links };
+  } finally {
+    await releaseLock(db);
+  }
+}
+
 export async function syncFinderSheetNow(db: Db = defaultDb, sheet?: FinderSheetClient | null) {
   const client = sheet === undefined ? (await import("./finderSheet")).googleFinderSheet() : sheet;
   if (!client || !(await acquireLock(db))) return false;

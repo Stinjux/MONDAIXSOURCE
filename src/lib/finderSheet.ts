@@ -27,7 +27,7 @@ export type FinderSheetClient = {
   append(rows: SheetCell[][]): Promise<number | null>;
   /** Met à jour Statut et Dernière vérification de lignes existantes */
   updateStatus(updates: { row: number; status: string; checked: string }[]): Promise<void>;
-  /** ASIN → lien fournisseur de la colonne J et liens alternatifs de la colonne Z (lecture seule ; onglet absent = vide) */
+  /** ASIN de chaque ligne → lien fournisseur de la colonne J et liens alternatifs de la colonne Z (vides si aucun lien ; lecture seule ; onglet absent = vide) */
   readSupplierLinks?(): Promise<Map<string, SheetSupplierLinks>>;
 };
 
@@ -122,7 +122,7 @@ export function googleFinderSheet(): FinderSheetClient | null {
           const z = alt?.rowData?.[i]?.values?.[0];
           const url = j ? sheetLink(j.formattedValue, j.hyperlink) : null;
           const alts = z ? sheetLinks(z.formattedValue, z.hyperlink, (z.textFormatRuns ?? []).map((t) => t.format?.link?.uri)).filter((u) => u !== url) : [];
-          if (url || alts.length) map.set(asin, { url, alts });
+          map.set(asin, { url, alts });
         });
         return map;
       }),
