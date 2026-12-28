@@ -7,6 +7,7 @@ import { stageOf, type Stage } from "./pipeline";
 import { loadCandidates } from "./finderQueries";
 import { STATUS_LABELS } from "./finder";
 import { groupByBrand, type BrandBucket, type BrandListing } from "./brands";
+import { latestBrands } from "./wholesale";
 
 const STAGE_LABEL: Record<Stage, string> = {
   NEW: "Nouveau",
@@ -34,9 +35,9 @@ export async function loadBrands(now = new Date()) {
     purchasedProducts(),
     loadCandidates(),
     // Dernière analyse Keepa qui donne la marque, pour chaque lead
-    prisma.keepaSnapshot.findMany({ where: { brand: { not: null } }, orderBy: { capturedAt: "desc" }, distinct: ["productId"], select: { productId: true, brand: true } }),
+    latestBrands(prisma),
   ]);
-  const snapBrand = new Map(snapshots.map((s) => [s.productId, s.brand]));
+  const snapBrand = snapshots;
   const candBrand = new Map(candidates.map((c) => [c.asin, c.data.brand ?? null]));
   const leadAsins = new Set(products.map((p) => p.asin));
 

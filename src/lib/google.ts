@@ -1,6 +1,7 @@
 import { google } from "googleapis";
 import { FINDER_SHEET_TAB } from "./finder";
 import { extractAsin, type SheetSource } from "./normalize";
+import { isWholesaleTab } from "./brands";
 
 /** Sheets lues : LEADS, OUT OF STOCK et COMMANDES (commandes passées chez les fournisseurs) */
 export type SheetName = SheetSource | "ORDERS";
@@ -74,8 +75,8 @@ export function resolveRange(range: string, tabs: string[]): string | null {
   const wanted = bang >= 0 ? range.slice(0, bang).replace(/^'(.*)'$/, "$1").replace(/''/g, "'") : "";
   const match = wanted ? tabs.find((t) => looseName(t) === looseName(wanted)) : undefined;
   if (match) return `${quoteTab(match)}!${cols}`;
-  // L'onglet KEEPA SOURCING est créé par l'app (Keepa Product Finder) : il ne compte pas dans le choix de l'onglet unique
-  const own = tabs.filter((t) => looseName(t) !== looseName(FINDER_SHEET_TAB));
+  // Les onglets KEEPA SOURCING et WHOLESALE sont remplis par l'app : ils ne comptent pas dans le choix de l'onglet unique
+  const own = tabs.filter((t) => looseName(t) !== looseName(FINDER_SHEET_TAB) && !isWholesaleTab(t));
   if (own.length === 1) return `${quoteTab(own[0])}!${cols}`;
   return null;
 }
@@ -87,7 +88,7 @@ export function resolveRange(range: string, tabs: string[]): string | null {
 export function pickProductTab(samples: { tab: string; rows: string[][] }[]): string | null {
   const looksLikeProducts = (rows: string[][]) =>
     rows.some((r) => /^asin$/i.test((r[1] ?? "").trim()) || extractAsin(r[1], r[2]) !== null);
-  const found = samples.filter((s) => looseName(s.tab) !== looseName(FINDER_SHEET_TAB) && looksLikeProducts(s.rows));
+  const found = samples.filter((s) => looseName(s.tab) !== looseName(FINDER_SHEET_TAB) && !isWholesaleTab(s.tab) && looksLikeProducts(s.rows));
   return found.length === 1 ? found[0].tab : null;
 }
 
@@ -128,7 +129,7 @@ export async function readSheet(source: SheetName): Promise<string[][]> {
       const cols = range.slice(range.lastIndexOf("!") + 1);
       if (source !== "ORDERS") {
         // Plusieurs onglets : on regarde les premières lignes de chacun pour trouver celui des produits
-        const candidates = tabs.filter((t) => looseName(t) !== looseName(FINDER_SHEET_TAB));
+        const candidates = tabs.filter((t) => looseName(t) !== looseName(FINDER_SHEET_TAB) && !isWholesaleTab(t));
         const sample = await api.spreadsheets.values
           .batchGet({ spreadsheetId: id, ranges: candidates.map((t) => `${quoteTab(t)}!A1:C6`), valueRenderOption: "FORMATTED_VALUE" })
           .catch(() => null);

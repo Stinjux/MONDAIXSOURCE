@@ -41,6 +41,10 @@ déjà stockées.**
   création seulement (KEEPA si l'ASIN vient du Finder) : jamais réécrit sur les anciens leads. La Sheet n'est écrite
   que dans l'onglet KEEPA SOURCING du fichier LEADS (ajout de lignes ; sur ses propres lignes, colonnes Statut et
   Dernière vérification seulement). Aucun prix fournisseur, vente ou frais inventé ; aucun site fournisseur lu.
+- Onglet WHOLESALE du fichier LEADS (section Marques) : l'app y écrit seulement A (marque), B (ventes / mois) et C
+  (ventes / mois en $) ; ajout de lignes en bas et mise à jour de B et C de ses lignes. Jamais les colonnes D à G
+  (fournisseurs saisis à la main), jamais de ligne supprimée ou vidée. `KeepaSnapshot.brand` : marque Keepa, sans réécrire
+  les anciennes analyses.
 - `SupplierOrder` (Sheet COMMANDES) : jamais modifié ni supprimé ; une ligne retirée ou corrigée dans la
   Sheet passe à `present = false` et la version corrigée est ajoutée. `taxRate` (TPS + TVQ) est figé à l'import.
 
