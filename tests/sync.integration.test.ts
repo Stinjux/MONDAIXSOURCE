@@ -347,7 +347,7 @@ function fakeKeepa(start: number, opts: { throttleAfter?: number } = {}) {
     const arr = (v: Record<number, number>) => Array.from({ length: 36 }, (_, i) => v[i] ?? -1);
     const products = asins
       .filter((a) => a !== "B0DDDDDDDD") // sans données chez Keepa
-      .map((asin) => ({ asin, monthlySold: 120, referralFeePercentage: 15, fbaFees: { pickAndPackFee: 550 }, stats: { current: arr({ 18: 3800, 34: 4 }), avg90: arr({ 18: 4200 }) } }));
+      .map((asin) => ({ asin, brand: "Acme", monthlySold: 120, referralFeePercentage: 15, fbaFees: { pickAndPackFee: 550 }, stats: { current: arr({ 18: 3800, 34: 4 }), avg90: arr({ 18: 4200 }) } }));
     return new Response(JSON.stringify({ products, tokensLeft: tokens, refillIn: 30000, refillRate: 1, tokensConsumed: asins.length * 3 }));
   }) as unknown as typeof fetch;
   return { impl, asked };
@@ -391,6 +391,7 @@ test("Keepa : leads actifs mis à jour selon les jetons, jamais deux fois le mê
     // Données enregistrées à part ; la Sheet reste intacte
     const snap = await db.keepaSnapshot.findFirstOrThrow({ where: { asin: "B0AAAAAAAA" } });
     assert.deepEqual([snap.buyBox, snap.buyBoxAvg90, snap.fbaOffers, snap.monthlySold, snap.fbaFee, snap.referralPct], [38, 42, 4, 120, 5.5, 15]);
+    assert.equal(snap.brand, "Acme", "marque Keepa enregistrée (section Marques)");
     const offer = await db.supplierOffer.findFirstOrThrow({ where: { product: { asin: "B0AAAAAAAA" } } });
     assert.equal(offer.salePrice, 45);
     // Le lendemain : nouvelle ligne, l'ancienne est conservée

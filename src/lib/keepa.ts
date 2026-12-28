@@ -42,6 +42,8 @@ export type KeepaFacts = {
   referralPct: number | null;
   /** Part de la Buy Box gagnée par Amazon sur 180 jours (%) ; null si Keepa ne la donne pas */
   amazonBuyBoxPct: number | null;
+  /** Marque (ou fabricant) selon Keepa */
+  brand?: string | null;
 };
 
 /** Identifiants vendeur d'Amazon lui-même (Amazon.ca, et Amazon.com au cas où il apparaîtrait) */
@@ -67,6 +69,8 @@ const count = (v: Num) => (typeof v === "number" && v >= 0 ? v : null);
 const at = (arr: unknown, i: number): Num => (Array.isArray(arr) && typeof arr[i] === "number" ? (arr[i] as number) : null);
 
 /** Lit un produit de la réponse Keepa. */
+const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 120) : null);
+
 export function parseKeepaProduct(p: Record<string, unknown>): KeepaFacts | null {
   const asin = typeof p.asin === "string" ? p.asin.toUpperCase() : null;
   if (!asin) return null;
@@ -92,6 +96,7 @@ export function parseKeepaProduct(p: Record<string, unknown>): KeepaFacts | null
     fbaFee: pickPack,
     referralPct: referral != null && referral > 0 && referral < 50 ? referral : null,
     amazonBuyBoxPct: amazonBuyBoxShare(stats),
+    brand: text(p.brand) ?? text(p.manufacturer),
   };
 }
 
