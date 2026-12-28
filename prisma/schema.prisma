@@ -493,6 +493,8 @@ model KeepaSnapshot {
   runId           String?
   /// Part de la Buy Box gagnée par Amazon sur 180 jours (%), null si inconnue (analyses avant ce champ)
   amazonBuyBoxPct Float?
+  /// Marque du produit selon Keepa (null : analyses avant ce champ, ou marque inconnue) : section Marques
+  brand           String?
 
   @@index([productId, capturedAt])
   @@index([capturedAt])

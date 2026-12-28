@@ -30,7 +30,7 @@ test("Keepa : lecture d'une réponse (centimes, valeurs absentes, Amazon vendeur
   assert.equal(products.length, 2);
   assert.deepEqual(products[0], {
     asin: "B0AAAAAAA1", title: "Lego Classic Box", buyBox: 34.99, buyBoxAvg90: 39.99, amazonPrice: null, amazonSelling: false,
-    newOffers: 7, fbaOffers: 5, salesRank: 1530, salesRankAvg90: 1810, monthlySold: 200, fbaFee: 6.12, referralPct: 15, amazonBuyBoxPct: 0,
+    newOffers: 7, fbaOffers: 5, salesRank: 1530, salesRankAvg90: 1810, monthlySold: 200, fbaFee: 6.12, referralPct: 15, amazonBuyBoxPct: 0, brand: null,
   });
   const b = products[1];
   assert.deepEqual([b.asin, b.buyBoxAvg90, b.buyBox, b.amazonPrice, b.amazonSelling, b.monthlySold, b.fbaFee, b.amazonBuyBoxPct], ["B0AAAAAAA2", null, 24.99, 24.99, true, null, null, 82]);

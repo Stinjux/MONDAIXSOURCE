@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   BarChart3, BellRing, CalendarCheck, ClipboardCheck, ScanSearch, SlidersHorizontal, ChevronDown, ChevronsLeft, ChevronsRight, Copy, Handshake, History, KanbanSquare, LayoutDashboard, LogOut, Menu, PackageX, Radar, Receipt, Rows3, Rows4,
-  Search, Settings, ShoppingBag, ShoppingBasket, ShoppingCart, Store, Table2, X,
+  Search, Settings, ShoppingBag, ShoppingBasket, ShoppingCart, Store, Table2, Tag, X,
 } from "lucide-react";
 import { logout } from "@/app/(app)/actions";
 import { UserAvatar, cn } from "./ui";
@@ -53,6 +53,7 @@ export const NAV_SECTIONS: { key: string; title: string; items: Item[] }[] = [
     items: [
       { href: "/leads", label: "All Leads", icon: Table2 },
       { href: "/suppliers", label: "Fournisseurs", icon: Store },
+      { href: "/brands", label: "Marques", icon: Tag },
       { href: "/out-of-stock", label: "Out of Stock", icon: PackageX, count: "backInStock" },
       { href: "/duplicates", label: "Duplicate Alerts", icon: Copy, count: "duplicates" },
     ],

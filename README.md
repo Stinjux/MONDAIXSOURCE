@@ -110,6 +110,14 @@ Chaque commande passée chez un fournisseur, lue dans une troisième Google Shee
 
 Tous les produits regroupés par fournisseur (magasin), avec le logo du commerce (icône de son site, sinon ses initiales) et une barre de répartition par étape (à traiter, à reconfirmer, prêts, achetés, en veille) qui sert aussi de filtre. Partout dans l'app, un fournisseur s'affiche par le seul nom du commerce (« Canadian Tire »), surligné en bleu et cliquable, sans l'URL ni le « .ca ». Regroupement : une URL walmart.ca et la boutique « Walmart » de la Sheet OUT OF STOCK forment un seul fournisseur. Pour chacun : produits actifs, à revoir, prêts à acheter, en rupture, ROI moyen et **« Commandé ici »** (montant, commandes et unités de la Sheet COMMANDES). Ses produits s'affichent avec leur étape dans le Pipeline, le coût et le ROI chez ce fournisseur, « meilleure offre » quand c'est le fournisseur retenu dans Buy Decisions, et le lien vers la page du produit. Recherche, et option pour afficher les rejetés.
 
+### Marques (`/brands`)
+
+Tous les listings regroupés par marque (menu Catalogue) : leads MondaixSource et leads trouvés par le Keepa Product Finder (pas encore dans MondaixSource), avec pour chaque marque le nombre de listings, une barre de répartition (prêts à acheter, à traiter, Keepa à sourcer, en veille, achetés), le ROI moyen (hors rejetés) et la liste des listings (source, étape ou statut Keepa, prix Amazon, ROI, ventes / mois, fournisseur ; lien vers la fiche du lead ou Buy Keepa Decision). Filtres MondaixSource / Keepa, rejetés masqués par défaut, recherche par marque ou ASIN, tri par nombre de listings ou A → Z ; lien direct `?m=<marque>`.
+
+- **D'où vient la marque** : de Keepa seulement (champ `brand`, sinon `manufacturer`), jamais devinée à partir du titre. Pour un lead MondaixSource : dernière analyse Keepa qui donne une marque (`KeepaSnapshot.brand`, colonne ajoutée ; les analyses déjà enregistrées ne sont pas modifiées), sinon la marque du lead Keepa du même ASIN. Un lead sans marque est listé dans « Marque inconnue » et la reçoit à sa prochaine analyse Keepa (chaque jour pour les leads actifs, chaque semaine pour les rejetés et achetés).
+- **Regroupement** : « DEWALT », « DeWalt » et « De Walt » vont dans la même marque ; le nom affiché est l'écriture la plus fréquente.
+- Lecture seule : la page ne modifie aucune donnée.
+
 ### Keepa : mise à jour automatique des leads
 
 Avec la variable `KEEPA_API_KEY`, chaque lead actif (ni rejeté ni acheté) est mis à jour depuis **Keepa (Amazon.ca)** au plus une fois par jour : Buy Box actuelle et moyenne 90 jours, prix et présence d'Amazon comme vendeur, vendeurs FBA et offres neuves, classement des ventes, « achetés le mois dernier », frais FBA et commission.
