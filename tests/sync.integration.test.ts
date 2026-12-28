@@ -660,3 +660,54 @@ test("Keepa Product Finder : les leads de la semaine sont répartis entre les ca
     else process.env.KEEPA_API_KEY = saved;
   }
 });
+
+test("WHOLESALE : marques de 3 produits ou plus envoyées dans l'onglet, sans rien effacer", { skip }, async () => {
+  const wholesale = await import("../src/lib/wholesale");
+  await run({ LEADS: BASE_LEADS, OUT_OF_STOCK: BASE_OOS });
+  const id = async (asin: string) => (await db.product.findUniqueOrThrow({ where: { asin } })).id;
+  // Marque Keepa : A et B (« ACME » écrit autrement), D sans ventes Keepa (ventes et Buy Box 90 de la Sheet)
+  await db.keepaSnapshot.create({ data: { productId: await id("B0AAAAAAAA"), asin: "B0AAAAAAAA", capturedAt: NOW, monthlySold: 100, buyBoxAvg90: 40, brand: "Acme" } });
+  await db.keepaSnapshot.create({ data: { productId: await id("B0BBBBBBBB"), asin: "B0BBBBBBBB", capturedAt: NOW, monthlySold: 50, buyBox: 30, brand: "ACME" } });
+  await db.keepaSnapshot.create({ data: { productId: await id("B0DDDDDDDD"), asin: "B0DDDDDDDD", capturedAt: NOW, brand: "Acme" } });
+  await db.keepaSnapshot.create({ data: { productId: await id("B0EEEEEEEE"), asin: "B0EEEEEEEE", capturedAt: NOW, monthlySold: 5, buyBox: 10, brand: "Zeta" } });
+  // Lead Keepa pas dans MondaixSource : compte dans la marque
+  await db.finderCandidate.create({ data: { asin: "B0K0000101", foundWeek: "2026-10-12", foundAt: NOW, status: "TO_SOURCE", brand: "acme", monthlySold: 10, buyBoxAvg90: 20 } });
+  await db.finderCandidate.create({ data: { asin: "B0K0000102", foundWeek: "2026-10-12", foundAt: NOW, status: "REJECTED", brand: "Zeta", monthlySold: 1, buyBox: 10 } });
+
+  const market = await wholesale.loadBrandMarket(db);
+  assert.deepEqual(market.find((m) => m.key === "acme"), { key: "acme", name: "Acme", products: 4, units: 250, revenue: 9300 });
+  assert.equal(market.find((m) => m.key === "zeta")?.products, 2);
+
+  let rows: unknown[][] = [];
+  const writes: { range: string; values: unknown[][] }[][] = [];
+  const sheet = {
+    read: async () => ({ tab: "WHOLESALE", rows: rows.map((r) => [...r]) }),
+    write: async (_tab: string, data: { range: string; values: (string | number)[][] }[]) => {
+      writes.push(data);
+      for (const d of data) {
+        const m = d.range.match(/^([A-G])(\d+):([A-G])(\d+)$/)!;
+        const col = m[1].charCodeAt(0) - 65;
+        d.values.forEach((vals, i) => {
+          const r = Number(m[2]) - 1 + i;
+          while (rows.length <= r) rows.push([]);
+          vals.forEach((v, j) => (rows[r][col + j] = v));
+        });
+      }
+    },
+  };
+  const r1 = await wholesale.syncWholesale({ db, sheet, now: NOW });
+  assert.equal(r1.ok, true);
+  assert.deepEqual(rows[1], ["Acme", 250, 9300]);
+  assert.equal(rows.length, 2, "Zeta (2 produits) n'est pas ajoutée");
+  // Fournisseurs saisis à la main en D–G : jamais touchés ; moins d'une heure après, rien n'est relu
+  rows[1].push("Grossiste X", "Grossiste Y");
+  assert.equal((await wholesale.syncWholesale({ db, sheet, now: new Date(NOW.getTime() + 10 * 60_000) })).skipped, true);
+  await db.keepaSnapshot.create({ data: { productId: await id("B0AAAAAAAA"), asin: "B0AAAAAAAA", capturedAt: new Date(NOW.getTime() + 3600_000), monthlySold: 120, buyBoxAvg90: 40, brand: "Acme" } });
+  const r2 = await wholesale.syncWholesale({ db, sheet, now: new Date(NOW.getTime() + 2 * 3600_000) });
+  assert.equal(r2.ok, true);
+  assert.deepEqual(rows[1], ["Acme", 270, 10100, "Grossiste X", "Grossiste Y"]);
+  assert.ok(writes.flat().every((d) => /^[A-C]\d+:[A-C]\d+$/.test(d.range) || d.range === "D1:G1"), "seules A à C sont écrites (et l'en-tête D1:G1 d'un onglet vide)");
+  assert.equal(await db.keepaSnapshot.count(), 5, "aucune donnée modifiée ni supprimée");
+  // Sheet absente : rien n'est fait
+  assert.equal((await wholesale.syncWholesale({ db, sheet: null, force: true })).ok, false);
+});

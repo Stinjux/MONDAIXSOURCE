@@ -34,3 +34,60 @@ test("Keepa : marque lue (sinon fabricant), absente = null", () => {
   assert.equal(parseKeepaProduct({ asin: "B0A0000001", brand: "", manufacturer: "Stanley Black & Decker" })!.brand, "Stanley Black & Decker");
   assert.equal(parseKeepaProduct({ asin: "B0A0000001" })!.brand, null);
 });
+
+test("WHOLESALE : volume par marque (unités et $), listings sans ventes ou sans prix comptés sans rien ajouter", async () => {
+  const { brandMarket } = await import("../src/lib/brands");
+  const m = brandMarket([
+    { brand: "Acme", sales: 100, price: 40 },
+    { brand: "ACME", sales: 50, price: 30.5 },
+    { brand: "acme", sales: null, price: 20 },
+    { brand: "Acme", sales: 10, price: null },
+    { brand: "Zeta", sales: 5, price: 10 },
+    { brand: null, sales: 999, price: 999 },
+  ]);
+  assert.deepEqual(m, [
+    { key: "acme", name: "Acme", products: 4, units: 160, revenue: 5525 },
+    { key: "zeta", name: "Zeta", products: 1, units: 5, revenue: 50 },
+  ]);
+});
+
+test("WHOLESALE : en-tête, nouvelles marques de 3 produits ou plus en bas, B et C mis à jour, D à G et autres lignes intactes", async () => {
+  const { planWholesale } = await import("../src/lib/brands");
+  const market = [
+    { key: "acme", name: "Acme", products: 4, units: 160, revenue: 5525 },
+    { key: "lego", name: "LEGO", products: 3, units: 30, revenue: 900 },
+    { key: "zeta", name: "Zeta", products: 2, units: 5, revenue: 50 },
+    { key: "bosch", name: "Bosch", products: 1, units: 8, revenue: 80 },
+  ];
+  // Onglet vide : en-têtes (A–C et D–G) puis les marques de 3 produits ou plus
+  assert.deepEqual(planWholesale([], market), {
+    header: [
+      { range: "A1:C1", values: ["Marque", "Ventes / mois (unités)", "Ventes / mois ($)"] },
+      { range: "D1:G1", values: ["Fournisseur wholesale 1", "Fournisseur wholesale 2", "Fournisseur wholesale 3", "Fournisseur wholesale 4"] },
+    ],
+    updates: [],
+    appends: [["Acme", 160, 5525], ["LEGO", 30, 900]],
+  });
+  // Onglet déjà rempli : D à G saisis à la main, marque écrite autrement, marque passée sous 3 produits, ligne à la main
+  const rows = [
+    ["Marque", "Ventes / mois (unités)", "Ventes / mois ($)", "Mes fournisseurs"],
+    ["ACME", 150, 5000, "Grossiste X", "Grossiste Y"],
+    ["Lego", 30, 900],
+    ["Bosch", 10, 100, "Distrib Z"],
+    ["Ma marque à moi", "", "", "Fournisseur perso"],
+  ];
+  assert.deepEqual(planWholesale(rows, market), {
+    header: [],
+    updates: [
+      { row: 2, units: 160, revenue: 5525 },
+      { row: 4, units: 8, revenue: 80 },
+    ],
+    appends: [],
+  });
+});
+
+test("onglets : WHOLESALE n'est jamais pris pour l'onglet des leads", async () => {
+  const { resolveRange, pickProductTab } = await import("../src/lib/google");
+  assert.equal(resolveRange("LEADS!A:J", ["Feuille 1", "KEEPA SOURCING", "Wholesale"]), "'Feuille 1'!A:J");
+  assert.equal(pickProductTab([{ tab: "WHOLESALE", rows: [["Marque", "ASIN"], ["Acme", "B0BPC6WQLC"]] }, { tab: "Feuille 1", rows: [["", "B0C1234567"]] }]), "Feuille 1");
+});

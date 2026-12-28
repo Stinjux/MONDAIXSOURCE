@@ -15,6 +15,14 @@ export function startKeepaScheduler() {
   if (g.__mondaixKeepaTimer) return;
   const minutes = Math.max(1, Number(process.env.KEEPA_INTERVAL_MINUTES) || 15);
   const tick = async () => {
+    // Onglet WHOLESALE (marques de 3 produits ou plus) : au plus une fois par heure
+    try {
+      const { syncWholesale } = await import("./wholesale");
+      const w = await syncWholesale();
+      if (!w.skipped) console.log(`[wholesale] ${w.ok ? `${"added" in w ? w.added : 0} marque(s) ajoutée(s), ${"updated" in w ? w.updated : 0} mise(s) à jour` : w.message}`);
+    } catch (e) {
+      console.error("[wholesale] mise à jour impossible :", e instanceof Error ? e.message : e);
+    }
     if (!process.env.KEEPA_API_KEY?.trim()) return;
     const verify = async (tier: KeepaTier) => {
       try {

@@ -116,7 +116,8 @@ Tous les listings regroupés par marque (menu Catalogue) : leads MondaixSource e
 
 - **D'où vient la marque** : de Keepa seulement (champ `brand`, sinon `manufacturer`), jamais devinée à partir du titre. Pour un lead MondaixSource : dernière analyse Keepa qui donne une marque (`KeepaSnapshot.brand`, colonne ajoutée ; les analyses déjà enregistrées ne sont pas modifiées), sinon la marque du lead Keepa du même ASIN. Un lead sans marque est listé dans « Marque inconnue » et la reçoit à sa prochaine analyse Keepa (chaque jour pour les leads actifs, chaque semaine pour les rejetés et achetés).
 - **Regroupement** : « DEWALT », « DeWalt » et « De Walt » vont dans la même marque ; le nom affiché est l'écriture la plus fréquente.
-- Lecture seule : la page ne modifie aucune donnée.
+- La page ne modifie aucune donnée en base.
+- **Onglet WHOLESALE** (fichier MondaixSource, celui de LEADS ; créé s'il n'existe pas, un onglet « Wholesale » déjà là est repris) : chaque **marque de plus de 2 produits** (3 listings ou plus, leads MondaixSource et leads Keepa, rejetés compris) avec **A** la marque, **B** les ventes / mois de la marque (somme des ventes / mois de ses listings : vérifiées, sinon Keepa, sinon la Sheet) et **C** les ventes / mois en $ (somme de ventes / mois × Buy Box de chaque listing : prix vérifié, sinon Buy Box moyenne 90 jours Keepa, sinon Buy Box actuelle, sinon la Sheet). Les colonnes **D à G** sont pour vos fournisseurs wholesale : jamais écrites par l'app (en-tête posé seulement sur un onglet vide). Mis à jour **toutes les heures** par le site et avec le bouton **Envoyer vers WHOLESALE** de la page Marques : nouvelles marques ajoutées en bas, B et C des marques déjà présentes mis à jour (même si la marque passe sous 3 produits) ; aucune ligne supprimée ni déplacée, vos lignes ajoutées à la main restent. Cet onglet n'est jamais pris pour l'onglet des leads.
 
 ### Keepa : mise à jour automatique des leads
 
