@@ -11,7 +11,8 @@ export default async function KeepaPage() {
   const [products, counts, latest, purchased, runs] = await Promise.all([
     prisma.product.findMany({ select: { id: true, asin: true, name: true, reviewStatus: true, keepaCheckedAt: true } }),
     prisma.keepaSnapshot.groupBy({ by: ["productId"], _count: { _all: true } }),
-    prisma.keepaSnapshot.findMany({ distinct: ["productId"], orderBy: [{ productId: "asc" }, { capturedAt: "desc" }], select: { productId: true, capturedAt: true, buyBox: true, buyBoxAvg90: true } }),
+    // Dernière analyse de chaque lead, choisie par la base (Prisma `distinct` les lirait toutes)
+    prisma.$queryRaw<{ productId: string; capturedAt: Date; buyBox: number | null; buyBoxAvg90: number | null }[]>`SELECT DISTINCT ON ("productId") "productId", "capturedAt", "buyBox", "buyBoxAvg90" FROM "KeepaSnapshot" ORDER BY "productId", "capturedAt" DESC`,
     prisma.purchaseItem.findMany({ where: { purchase: { cancelledAt: null } }, select: { asin: true }, distinct: ["asin"] }),
     prisma.importRun.findMany({ where: { source: "KEEPA" }, orderBy: { startedAt: "desc" }, take: 20 }),
   ]);

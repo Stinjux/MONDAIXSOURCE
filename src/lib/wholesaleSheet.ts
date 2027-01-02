@@ -1,6 +1,7 @@
 // Onglet WHOLESALE du fichier MondaixSource (même fichier que LEADS) : lecture de A1:G et écriture de A à C.
 // Les colonnes D à G (fournisseurs wholesale) sont saisies à la main et ne sont jamais écrites.
-import { google } from "googleapis";
+// Module Sheets seul : le paquet googleapis complet coûtait ~100 Mo de mémoire au serveur
+import { auth as googleAuth, sheets as googleSheets } from "@googleapis/sheets";
 import { credentials, quoteTab, sheetConfig } from "./google";
 import { WHOLESALE_TAB, isWholesaleTab } from "./brands";
 
@@ -15,7 +16,7 @@ export type WholesaleSheetClient = {
 export function googleWholesaleSheet(): WholesaleSheetClient | null {
   const { id } = sheetConfig("LEADS");
   if (!id || !process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64?.trim()) return null;
-  const api = google.sheets({ version: "v4", auth: new google.auth.GoogleAuth({ credentials: credentials(), scopes: ["https://www.googleapis.com/auth/spreadsheets"] }) });
+  const api = googleSheets({ version: "v4", auth: new googleAuth.GoogleAuth({ credentials: credentials(), scopes: ["https://www.googleapis.com/auth/spreadsheets"] }) });
   const explain = (e: unknown) => {
     const status = (e as { code?: number }).code;
     if (status === 403) return new Error("Accès refusé au fichier MondaixSource en écriture : donnez le rôle Éditeur au compte de service");

@@ -12,7 +12,8 @@
 //  * Les autres onglets sont seulement lus (recherche de doublons).
 // Accès en écriture : le compte de service doit avoir le rôle Éditeur sur le fichier.
 
-import { google } from "googleapis";
+// Module Sheets seul : le paquet googleapis complet coûtait ~100 Mo de mémoire au serveur
+import { auth as googleAuth, sheets as googleSheets } from "@googleapis/sheets";
 import { credentials, quoteTab, sheetConfig } from "./google";
 import { FINDER_SHEET_ALT_COL, FINDER_SHEET_HEADER, FINDER_SHEET_LINK_COL, FINDER_SHEET_TAB, sheetLink, sheetLinks, type SheetCell } from "./finder";
 
@@ -52,9 +53,9 @@ function explain(e: unknown): Error {
 export function googleFinderSheet(): FinderSheetClient | null {
   const { id } = sheetConfig("LEADS");
   if (!id || !process.env.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64?.trim()) return null;
-  let api: ReturnType<typeof google.sheets> | null = null;
+  let api: ReturnType<typeof googleSheets> | null = null;
   const sheets = () => {
-    if (!api) api = google.sheets({ version: "v4", auth: new google.auth.GoogleAuth({ credentials: credentials(), scopes: ["https://www.googleapis.com/auth/spreadsheets"] }) });
+    if (!api) api = googleSheets({ version: "v4", auth: new googleAuth.GoogleAuth({ credentials: credentials(), scopes: ["https://www.googleapis.com/auth/spreadsheets"] }) });
     return api;
   };
   const tab = quoteTab(FINDER_SHEET_TAB);

@@ -31,7 +31,7 @@ ImportRun · ImportIssue                  ← journal des synchronisations et li
 | Entre les 2 Sheets | même ASIN présent dans LEADS et OUT OF STOCK (la colonne STORE « Walmart » est rattachée à l'URL `walmart.ca/…` du même ASIN) |
 | Doublon potentiel | même ASIN chez plusieurs fournisseurs |
 
-Chaque fournisseur, chaque occurrence, la première et la dernière date de découverte sont conservés. Une alerte reste active jusqu'à « Marquer comme examiné » et se réactive si un nouveau doublon apparaît.
+Chaque fournisseur, chaque occurrence, la première et la dernière date de découverte sont conservés. La synchronisation rapproche toujours les doublons (un doublon ne compte pas dans l'objectif) ; la page Duplicate Alerts a été retirée (janvier 2027) pour alléger l'app.
 
 ### Objectif hebdomadaire
 
@@ -53,12 +53,12 @@ Statuts : À revoir · En cours · Revu et validé · Rejeté · À suivre. Pour
 - **Factures et documents** : zone de **glisser-déposer** (ou clic) pour PDF, images (JPG, PNG, WebP, GIF) et photos iPhone **HEIC/HEIF** (aperçu JPEG généré automatiquement), 20 Mo par fichier. Le format est vérifié d'après le contenu du fichier, pas son nom. Chaque document a un type (facture, reçu, autre) et peut être rattaché à une commande ; il s'ouvre, se télécharge, ou s'**archive** (jamais supprimé).
 - Stockage en base : `ProductDocument` (fiche) et `DocumentBlob` (contenu, une seule copie par contenu identique). Le contenu n'est pas recopié dans chaque sauvegarde automatique : téléchargez régulièrement le .zip et gardez-le hors de Railway.
 
-### Comptes et achats à deux
+### Comptes
 
 - **Deux comptes aux accès identiques** : le propriétaire se connecte avec `ADMIN_PASSWORD`, le partenaire avec `PARTNER_PASSWORD` (variable Railway facultative ; sans elle, l'app reste à un seul compte comme avant). Le mot de passe saisi désigne le compte. Noms par défaut : **Justin** (propriétaire) et **Hamza** (partenaire), affichés avec leur avatar sur l'écran de connexion et en bas du menu ; modifiables dans **Settings → Comptes**. **Se déconnecter** : bouton sous votre nom en bas du menu (icône en haut à droite sur téléphone) ; l'écran de connexion confirme la déconnexion pour passer à l'autre compte. Changer `PARTNER_PASSWORD` déconnecte seulement le partenaire ; les sessions ouvertes avant les comptes restent valides (propriétaire).
 - **Chaque action est signée** : historique de la fiche lead (avatar et nom), « Revu et validé par … », « reconfirmé par … », paniers « confirmé par … », achats COGS « saisi par … », documents « ajouté par … », avatar de la personne qui a décidé dans le Pipeline et la liste Buy Decisions. Les actions faites avant les comptes sont attribuées au propriétaire, sans réécrire l'historique.
 - **Revue une seule fois** : valider, rejeter, reconfirmer un lead se fait par l'un ou l'autre ; la décision affiche son auteur.
-- **Achat confirmé à deux** : « Acheter » (vue Un par un) enregistre **votre approbation** ; le lead est « En attente de [partenaire] » jusqu'à ce qu'il l'approuve aussi (« Approuvé à deux »). Un refus d'un côté le met **« À discuter »**, avec les deux décisions, quantités et notes côte à côte. La décision la plus récente de chacun fait foi (« Retirer ma décision » possible, Ctrl+Z dans Un par un). Page **Achats à deux** (menu Sourcing, avec le nombre de leads qui attendent votre décision) : À approuver, À discuter, En attente de l'autre, Approuvés à deux (« Tout ajouter au panier »), Refusés, avec la barre « Afficher seulement ». Le **panier** affiche l'état de chaque ligne (« Proposer l'achat » pour une ligne pas encore proposée) et la confirmation est refusée, côté serveur aussi, tant qu'une ligne n'est pas approuvée par les deux. Après un achat confirmé, un nouvel achat du même lead repart de zéro.
+- **Achat** : « Acheter » (vue Un par un) ajoute au panier, et le panier se confirme par l'un ou l'autre compte. L'achat confirmé à deux a été retiré (janvier 2027) ; ses anciennes décisions restent en base (`BuyVote`), sans être affichées.
 - **Réglages de travail par personne** : filtres, critères, panier et budget de chacun (les vôtres ne changent pas quand votre partenaire modifie les siens).
 
 ### Modèles de notes, Annuler, actions groupées
@@ -82,7 +82,7 @@ Classe les leads selon 5 stratégies : **score d'achat** (pondération **réglab
 
 ### Fiche ASIN (`/leads/<ASIN>`)
 
-Accessible en cliquant sur le nom d'un produit (Buy Decisions, Pipeline, All Leads, Acheté, Dashboard, Duplicate Alerts) ou sur ✏️ dans Buy Decisions. Vignette, fraîcheur, liens Amazon et Keepa, boutons Reconfirmer et Décider. Permet de tout modifier — notes, statut (donc la colonne du Pipeline), prix Amazon et Total Fees vérifiés, coût et disponibilité par fournisseur, restrictions, checklist — et d'ajouter le produit au panier. Affiche aussi les fournisseurs, les achats passés, l'historique des modifications (en clair), l'historique des prix importés et les lignes correspondantes dans les Sheets. Les notes s'affichent en aperçu dans Buy Decisions.
+Accessible en cliquant sur le nom d'un produit (Buy Decisions, Pipeline, All Leads, Acheté, Dashboard) ou sur ✏️ dans Buy Decisions. Vignette, fraîcheur, liens Amazon et Keepa, boutons Reconfirmer et Décider. Permet de tout modifier — notes, statut (donc la colonne du Pipeline), prix Amazon et Total Fees vérifiés, coût et disponibilité par fournisseur, restrictions, checklist — et d'ajouter le produit au panier. Affiche aussi les fournisseurs, les achats passés, l'historique des modifications (en clair), l'historique des prix importés et les lignes correspondantes dans les Sheets. Les notes s'affichent en aperçu dans Buy Decisions.
 
 ### Panier potentiel (`/purchased`, anciennement « Acheté »)
 
@@ -124,7 +124,7 @@ Tous les listings regroupés par marque (menu Catalogue) : leads MondaixSource e
 Avec la variable `KEEPA_API_KEY`, chaque lead actif (ni rejeté ni acheté) est mis à jour depuis **Keepa (Amazon.ca)** au plus une fois par jour : Buy Box actuelle et moyenne 90 jours, prix et présence d'Amazon comme vendeur, vendeurs FBA et offres neuves, classement des ventes, « achetés le mois dernier », frais FBA et commission.
 
 - **Calculs** : valeur vérifiée à la main, puis **Keepa**, puis Sheet. Prix Amazon = Buy Box moyenne 90 j (sinon actuelle) ; frais = commission × prix + frais FBA ; ventes / mois = achats du mois dernier publiés par Amazon (sinon la Sheet). Les valeurs de la Sheet restent conservées et visibles. Une mise à jour Keepa remet à jour la fraîcheur du lead (côté Amazon).
-- **Alerte « Prix en baisse »** : Buy Box actuelle au moins 10 % sous sa moyenne 90 jours (Un par un, liste, Pipeline, fiche lead, Keepa Alert). Le ROI affiché reste calculé sur la moyenne 90 jours : le badge signale l'écart.
+- **Alerte « Prix en baisse »** : Buy Box actuelle au moins 10 % sous sa moyenne 90 jours (Un par un, liste, Pipeline, fiche lead). Le ROI affiché reste calculé sur la moyenne 90 jours : le badge signale l'écart.
 - **Avertissement « Buy Box −X % en 2 sem. »** (rouge, remplace « Prix en baisse ») : Buy Box actuelle au moins 20 % sous la plus haute des analyses Keepa des 14 derniers jours.
 - **Amazon vendeur** : Keepa donne la part de Buy Box gagnée par Amazon.ca sur 180 jours (`stats=180`, `buyBoxStats`, enregistrée dans `KeepaSnapshot.amazonBuyBoxPct`). Plus de 70 % : avertissement orange « Amazon X % de la Buy Box » ; sinon, simple mention grise « Amazon vend ». Au plus un avertissement de prix et un avertissement Amazon par lead, pour rester lisible.
 - **Quota** : environ 3 jetons par lead (requête + Buy Box). Chaque passage vérifie d'abord les jetons (gratuit), n'envoie que ce qu'il peut payer (100 ASIN au plus par requête) et s'arrête proprement quand le quota est atteint ; les leads jamais mis à jour passent en premier, puis les plus anciens. Avec 1 jeton par minute : environ 480 leads par jour, d'où un passage toutes les 15 minutes (les jetons inutilisés ne s'accumulent pas longtemps).
@@ -133,12 +133,9 @@ Avec la variable `KEEPA_API_KEY`, chaque lead actif (ni rejeté ni acheté) est 
 - **Journal Keepa** (`/keepa`, section Keepa du menu) : chaque lead avec la **date et l'heure de sa dernière analyse** par l'API Keepa, le résultat (« Données reçues » ou « Aucune donnée chez Keepa », les dernières valeurs connues étant alors affichées en gris avec leur date), la Buy Box actuelle et moyenne 90 j, le nombre d'analyses et l'état : analysé aujourd'hui, en attente aujourd'hui, jamais analysé, rejeté ou acheté (analysé une fois par semaine). Chiffres cliquables pour filtrer, recherche par nom ou ASIN, et les 20 derniers passages (déclencheur, leads interrogés, avec et sans données).
 - **Données** : une ligne `KeepaSnapshot` par mise à jour, jamais modifiée ni supprimée ; seul `Product.keepaCheckedAt` avance.
 
-### Keepa Alert (`/keepa-alert`, section Keepa du menu)
+### Rejetés revérifiés
 
-**Tous les leads analysés par Keepa** (sauf les achetés), jugés selon **les critères d'achat de chacun** (ROI, profit, marge, ventes réglés dans « Classement et critères » : Justin et Hamza ont chacun les leurs), une seule section affichée, **New good** (les sections Still good et Still below target ont été retirées de la page ; le calcul est inchangé) :
-- **New good** : répond à vos critères à la **dernière analyse Keepa** alors qu'il ne les respectait pas juste avant (analyse précédente, ou la Sheet pour une première analyse). Carte avec la **date où il est devenu profitable**, le **prix extrait** à cette analyse et **avant → maintenant** (prix Amazon, ROI, profit par unité, ventes par mois, profit mensuel, avis). Il reste « New good » jusqu'à sa prochaine analyse : s'il est toujours bon, il quitte la section.
-
-Recherche par nom ou ASIN. Actions : **Remettre en revue** (un rejeté redevient « À revoir », à votre nom), **Ouvrir la décision** et, sur un New good, **Marquer comme vu** (pour vous seulement, jusqu'à la prochaine analyse de ce lead). Le chiffre du menu compte les **New good pas encore vus**. Le calcul utilise le coût fournisseur actuel et les valeurs vérifiées passent avant Keepa, comme partout dans l'app ; l'historique Keepa n'est que lu.
+La page Keepa Alert a été retirée (janvier 2027) pour alléger l'app ; l'historique Keepa reste complet dans le Journal Keepa et la fiche de chaque lead.
 
 Pour que les rejetés puissent revenir, Keepa les analyse **une fois par semaine**, après les leads actifs et avec les jetons restants (les actifs restent analysés chaque jour en priorité ; le journal Keepa les montre « Rejeté · chaque semaine »).
 

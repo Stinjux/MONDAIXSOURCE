@@ -2,7 +2,7 @@
 // GET /api/backup?id=<id>  — téléchargement d'une sauvegarde enregistrée
 // Accès : session administrateur ou Bearer ADMIN_PASSWORD.
 import { requestAuthorized } from "@/lib/auth";
-import { dumpDatabase, encodeDump } from "@/lib/backup";
+import { encodeDatabase } from "@/lib/backup";
 import { localDateKey, zonedParts } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     at = backup.createdAt;
   } else {
     at = new Date();
-    data = new Uint8Array(encodeDump(await dumpDatabase(prisma, at)));
+    data = new Uint8Array((await encodeDatabase(prisma, at)).data);
   }
   return new Response(new Blob([data as Uint8Array<ArrayBuffer>]), {
     headers: {

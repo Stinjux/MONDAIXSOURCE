@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
 import {
   AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, CircleSlash, ExternalLink, Eye, Keyboard, LineChart, Lock, Minus, PackageCheck, Plus, RefreshCw, ShoppingCart, Star, StickyNote,
 } from "lucide-react";
-import { castBuyVote, reconfirmLead, saveLeadNotes, setReviewStatus } from "@/app/(app)/actions";
+import { reconfirmLead, saveLeadNotes, setReviewStatus } from "@/app/(app)/actions";
 import type { NoteTemplates } from "@/lib/noteTemplates";
 import { NotePicker } from "./NotePicker";
 import { VERDICT_LABELS, type Thresholds, type Verdict } from "@/lib/decision";
@@ -24,9 +24,7 @@ import { FreshnessPill } from "./Freshness";
 import { ProductImage } from "./ProductImage";
 import { storeName } from "@/lib/stores";
 import { Badge, ByUser, EmptyState, KeepaBadges, PriceE, Supplier, cn } from "./ui";
-import { BuyStateBadge } from "./BuyVotePanel";
 import { useUser } from "./UserContext";
-import { otherUser } from "@/lib/users";
 
 //  - review    : Weekly Review rapide (Valider / À suivre / Rejeter), leads et ordre choisis par la page
 export type FocusMode = "reconfirm" | "decide" | "review";
@@ -305,7 +303,7 @@ function LeadPanel({
     }
     return fn();
   };
-  const { me, profiles, partnerEnabled } = useUser();
+  const { profiles } = useUser();
   const restoreStatus = () => setReviewStatus(lead.productId, lead.reviewStatus);
   const addToCart = (n: number) => {
     if (cartApi) return cartApi.add(lead.productId, n);
@@ -324,27 +322,16 @@ function LeadPanel({
     );
   const reject = () => run(() => withNotes(() => setReviewStatus(lead.productId, "REJECTED")), () => onDone("rejected", restoreStatus));
   const later = () => run(() => withNotes(() => setReviewStatus(lead.productId, "FOLLOW_UP")), () => onDone("later", restoreStatus));
-  // « Acheter » : au panier, et l'approbation d'achat du compte connecté (achat confirmé à deux)
+  // « Acheter » : au panier
   const buy = () => {
     const n = qty;
     const undo = async () => {
       addToCart(-n);
-      if (partnerEnabled) {
-        const res = await castBuyVote({ productId: lead.productId, vote: "NONE" });
-        if (!res.ok) return res;
-      }
       return lead.reviewStatus === "VALIDATED" ? { ok: true } : restoreStatus();
     };
     addToCart(n);
     run(
-      () =>
-        withNotes(async () => {
-          if (partnerEnabled) {
-            const res = await castBuyVote({ productId: lead.productId, vote: "BUY", quantity: n });
-            if (!res.ok) return res;
-          }
-          return lead.reviewStatus === "VALIDATED" ? { ok: true } : setReviewStatus(lead.productId, "VALIDATED");
-        }),
+      () => withNotes(async () => (lead.reviewStatus === "VALIDATED" ? { ok: true } : setReviewStatus(lead.productId, "VALIDATED"))),
       () => onDone("bought", undo),
     );
   };
@@ -410,7 +397,6 @@ function LeadPanel({
               <FreshnessPill fresh={confirmedNow ? { ...lead.row.fresh, state: "FRESH", ageDays: 0, daysLeft: 30 } : lead.row.fresh} />
               <Badge>{REVIEW_LABELS[lead.reviewStatus as ReviewStatus] ?? lead.reviewStatus}</Badge>
               {lead.reviewedBy && lead.reviewStatus !== "TO_REVIEW" && <ByUser profile={profiles[lead.reviewedBy]} />}
-              {partnerEnabled && lead.buy && <BuyStateBadge status={lead.buy} />}
               {lead.restricted && <Badge tone="serious" icon={<Lock size={10} />}>Restreint</Badge>}
               <KeepaBadges keepa={lead.row.keepa} />
               {inCart > 0 && <Badge tone="accent" icon={<ShoppingCart size={10} />}>{inCart} au panier</Badge>}
@@ -581,17 +567,8 @@ function LeadPanel({
           ) : (
             <>
               <button type="button" className="btn-primary w-full justify-center py-2.5" disabled={pending || best?.cost == null} onClick={buy}>
-                <ShoppingCart size={16} /> {partnerEnabled && lead.buy?.waitingFor === me ? "Approuver l'achat" : "Acheter"} × {qty} <Kbd>A</Kbd>
+                <ShoppingCart size={16} /> Acheter × {qty} <Kbd>A</Kbd>
               </button>
-              {partnerEnabled && (
-                <p className="text-[11px] leading-snug text-ink-3">
-                  {lead.buy?.waitingFor === me && lead.buy.latest[otherUser(me)]
-                    ? `${profiles[otherUser(me)].name} a proposé cet achat${lead.buy.latest[otherUser(me)]!.quantity ? ` (${lead.buy.latest[otherUser(me)]!.quantity} u.)` : ""} : votre approbation le confirme.`
-                    : lead.buy?.state === "APPROVED"
-                      ? "Achat déjà approuvé par vous deux."
-                      : `« Acheter » enregistre votre approbation ; l'achat est confirmé quand ${profiles[otherUser(me)].name} approuve aussi.`}
-                </p>
-              )}
             </>
           )}
           <div className={cn("grid gap-2", mode !== "reconfirm" ? "grid-cols-2" : "grid-cols-1")}>

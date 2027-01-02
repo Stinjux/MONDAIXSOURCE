@@ -229,6 +229,8 @@ test("sauvegarde : restauration identique dans une base vide, refusée sur une b
   assert.equal(dump.tables.PurchaseItem.length, 1);
   assert.equal((saved.tables as Record<string, number>).Occurrence, dump.tables.Occurrence.length);
   assert.equal(dump.tables.DataBackup, undefined);
+  // Écrite table par table : même contenu qu'une copie complète en mémoire
+  assert.deepEqual(dump.tables, (await backup.dumpDatabase(db, NOW)).tables);
 
   await assert.rejects(backup.restoreDatabase(db, dump), /contient déjà des données/);
 

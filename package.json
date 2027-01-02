@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev -H 0.0.0.0",
     "build": "prisma generate && next build",
-    "start": "next start -H 0.0.0.0 -p ${PORT:-3000}",
+    "start": "MALLOC_ARENA_MAX=2 next start -H 0.0.0.0 -p ${PORT:-3000}",
     "postinstall": "prisma generate",
     "db:push": "prisma db push --skip-generate",
     "db": "prisma db push",
@@ -24,9 +24,9 @@
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.0",
     "@fontsource/ibm-plex-serif": "^5.3.0",
+    "@googleapis/sheets": "^18.3.0",
     "@prisma/client": "^6.0.0",
     "fflate": "^0.8.3",
-    "googleapis": "^150.0.0",
     "heic-convert": "^2.1.0",
     "lucide-react": "^1.56.0",
     "next": "^15.5.0",

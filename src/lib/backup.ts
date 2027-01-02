@@ -2,7 +2,8 @@
 // stockées en JSON compressé dans la table DataBackup. La liste des tables est lue dans la
 // base elle-même : une table ajoutée plus tard est sauvegardée sans modifier ce fichier.
 // La restauration n'écrit que dans une base VIDE : elle n'écrase jamais de données.
-import { gunzipSync, gzipSync } from "node:zlib";
+import { once } from "node:events";
+import { createGzip, gunzipSync, gzipSync } from "node:zlib";
 import type { PrismaClient } from "@prisma/client";
 
 export type BackupReason = "DEPLOY" | "DAILY" | "MANUAL";
@@ -54,6 +55,39 @@ export async function dumpDatabase(db: Db, now = new Date()): Promise<Dump> {
 
 export const encodeDump = (dump: Dump): Buffer => gzipSync(JSON.stringify(dump));
 
+/**
+ * Sauvegarde compressée de toute la base, écrite table par table : le JSON de chaque table vient tel
+ * quel de la base et passe directement dans la compression, sans être recréé en objets. Même contenu
+ * que encodeDump(dumpDatabase()) une fois relu (decodeDump), pour beaucoup moins de mémoire.
+ */
+export async function encodeDatabase(db: Db, now = new Date()): Promise<{ data: Buffer; tables: Record<string, number> }> {
+  const gzip = createGzip();
+  const chunks: Buffer[] = [];
+  gzip.on("data", (c: Buffer) => chunks.push(c));
+  const ended = once(gzip, "end");
+  const write = async (text: string) => {
+    if (!gzip.write(text)) await once(gzip, "drain");
+  };
+  const counts: Record<string, number> = {};
+  await write(`{"format":"mondaix-backup","version":1,"createdAt":${JSON.stringify(now.toISOString())},"tables":{`);
+  await db.$transaction(
+    async (tx) => {
+      let first = true;
+      for (const t of await tableNames(tx)) {
+        const [row] = await tx.$queryRawUnsafe<{ rows: string; n: number }[]>(`SELECT coalesce(json_agg(t), '[]'::json)::text AS rows, count(*)::int AS n FROM ${quote(t)} t`);
+        await write(`${first ? "" : ","}${JSON.stringify(t)}:`);
+        await write(row.rows);
+        counts[t] = Number(row.n);
+        first = false;
+      }
+    },
+    { isolationLevel: "RepeatableRead", timeout: 300_000, maxWait: 30_000 },
+  );
+  gzip.end("}}");
+  await ended;
+  return { data: Buffer.concat(chunks), tables: counts };
+}
+
 export function decodeDump(data: Uint8Array): Dump {
   const dump = JSON.parse(gunzipSync(data).toString("utf8")) as Dump;
   if (dump?.format !== "mondaix-backup" || typeof dump.tables !== "object") throw new Error("Fichier de sauvegarde MONDAIX invalide");
@@ -64,10 +98,9 @@ export const rowCounts = (dump: Dump) => Object.fromEntries(Object.entries(dump.
 
 /** Crée et enregistre une sauvegarde. Les sauvegardes quotidiennes au-delà de DAILY_KEEP sont retirées (jamais les autres). */
 export async function createBackup(db: Db, reason: BackupReason, now = new Date()) {
-  const dump = await dumpDatabase(db, now);
-  const data = encodeDump(dump);
+  const { data, tables } = await encodeDatabase(db, now);
   const backup = await db.dataBackup.create({
-    data: { reason, createdAt: now, tables: rowCounts(dump), sizeBytes: data.length, data: new Uint8Array(data) },
+    data: { reason, createdAt: now, tables, sizeBytes: data.length, data: new Uint8Array(data) },
     select: { id: true, createdAt: true, reason: true, tables: true, sizeBytes: true },
   });
   if (reason === "DAILY") {

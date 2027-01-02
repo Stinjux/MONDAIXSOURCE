@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Copy, PackageCheck, Target, XCircle } from "lucide-react";
 import { WeeklyLeadsChart } from "@/components/charts";
 import { SyncButton } from "@/components/SyncButton";
-import { Asin, Card, DuplicateBadges, EmptyState, Kpi, PageHeader, Progress, ReviewBadge, Supplier, cn } from "@/components/ui";
+import { Asin, Card, EmptyState, Kpi, PageHeader, Progress, ReviewBadge, Supplier, cn } from "@/components/ui";
 import { daysLeftInWeek, formatDateTime, formatWeekRange, formatWeekShort, weekBounds } from "@/lib/dates";
 import { cad, pct, plural } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
@@ -36,7 +36,6 @@ export default async function DashboardPage() {
     .sort((a, b) => (b.best!.profit.monthlyProfit ?? b.best!.profit.profit ?? 0) - (a.best!.profit.monthlyProfit ?? a.best!.profit.profit ?? 0))
     .slice(0, 6);
   const backInStock = products.flatMap((p) => p.offers.filter((o) => o.backInStockAlert).map((o) => ({ p, o })));
-  const dupAlerts = products.filter((p) => p.duplicateAlert);
   const failedRuns = lastRuns.filter((r) => r.status === "FAILED");
   const invalidRows = lastRuns.reduce((n, r) => n + r.errors, 0);
 
@@ -208,16 +207,7 @@ export default async function DashboardPage() {
             {backInStock.map(({ p, o }) => (
               <Priority key={o.id} href="/out-of-stock" tone="good" icon={<PackageCheck size={15} />} title={`De retour en stock : ${p.name}`} text={`${storeName(o)} · vérifié ${formatDateTime(o.stockCheckedAt)}`} />
             ))}
-            {dupAlerts.slice(0, 4).map((p) => (
-              <li key={p.id}>
-                <Link href="/duplicates" className="flex flex-col gap-1 px-4 py-3 transition hover:bg-surface-2">
-                  <span className="truncate text-sm text-ink">{p.name}</span>
-                  <DuplicateBadges dup={p.dup} compact />
-                </Link>
-              </li>
-            ))}
-            {dupAlerts.length > 4 && <Priority href="/duplicates" tone="serious" icon={<Copy size={15} />} title={`+ ${dupAlerts.length - 4} autres alertes de doublons`} text="Voir Duplicate Alerts" />}
-            {!failedRuns.length && !invalidRows && !overdue.length && !backInStock.length && !dupAlerts.length && stats.toReview + stats.inProgress === 0 && (
+            {!failedRuns.length && !invalidRows && !overdue.length && !backInStock.length && stats.toReview + stats.inProgress === 0 && (
               <EmptyState title="Rien d'urgent" icon={<CheckCircle2 size={22} />}>Toutes les alertes sont traitées.</EmptyState>
             )}
           </ul>
