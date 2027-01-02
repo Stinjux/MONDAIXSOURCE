@@ -6,13 +6,12 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { currentUser, partnerEnabled, SESSION_COOKIE } from "@/lib/auth";
-import { loadBuyStatuses } from "@/lib/buyQueries";
+import { currentUser, SESSION_COOKIE } from "@/lib/auth";
 import type { UserKey } from "@/lib/users";
 import { prisma } from "@/lib/prisma";
 import { syncAll, type SyncResult } from "@/lib/sync/engine";
 import { CHECKLIST, REVIEW_STATUSES, RESTRICTIONS } from "@/lib/labels";
-import { getProfiles, setNoteTemplates, setProfileNames, setTaxConfig } from "@/lib/settings";
+import { setNoteTemplates, setProfileNames, setTaxConfig } from "@/lib/settings";
 import { cleanTags, type NoteTemplates } from "@/lib/noteTemplates";
 import { DOC_KINDS } from "@/lib/documents";
 import { extractAsin } from "@/lib/normalize";
@@ -440,20 +439,11 @@ export async function confirmPurchase(input: PurchaseInput): Promise<{ ok: true;
     const data = purchaseSchema.parse(input);
     const { products, tax } = await loadProducts();
     const rows = new Map(toDecisionRows(products, tax).map((r) => [r.productId, r]));
-    const approvals = partnerEnabled() ? { statuses: await loadBuyStatuses(data.items.map((i) => i.productId)), profiles: await getProfiles() } : null;
     const lines: Prisma.PurchaseItemCreateWithoutPurchaseInput[] & { productId: string; quantity: number; unitCost: number; unitProfit: number | null }[] = [];
     for (const item of data.items) {
       const row = rows.get(item.productId);
       if (!row) return { ok: false, error: "Un produit du panier est introuvable : rechargez la page." };
       if (row.fresh.state === "STALE") return { ok: false, error: `${row.asin} : données de plus de ${FRESH_DAYS} jours, reconfirmez-le avant d'acheter.` };
-      // Achat confirmé à deux : refusé tant que les deux comptes ne l'ont pas approuvé
-      if (approvals) {
-        const s = approvals.statuses.get(row.productId);
-        if (s?.state !== "APPROVED") {
-          const why = s?.state === "DISCUSS" ? "à discuter" : s?.waitingFor ? `en attente de ${approvals.profiles[s.waitingFor].name}` : "pas encore approuvé";
-          return { ok: false, error: `${row.asin} : achat pas encore approuvé par vous deux (${why}). Voir « Achats à deux ».` };
-        }
-      }
       const unitCost = item.unitCost ?? row.costPrice;
       if (unitCost == null) return { ok: false, error: `Coût unitaire manquant pour ${row.asin} : saisissez-le dans le panier.` };
       // Coût saisi = CAD ; coût du lead dans une autre devise = profit non calculé
@@ -523,36 +513,6 @@ export async function cancelPurchase(id: string, cancel = true): Promise<ActionR
 export async function logout() {
   (await cookies()).delete(SESSION_COOKIE);
   redirect("/login?deconnecte=1");
-}
-
-const buyVoteSchema = z.object({
-  productId: z.string().min(1),
-  vote: z.enum(["BUY", "NO", "NONE"]),
-  quantity: z.number().int().min(1).max(100_000).nullable().optional(),
-  note: z.string().trim().max(1000).nullable().optional(),
-});
-
-/**
- * Décision d'achat du compte connecté sur un lead (achat confirmé à deux) : j'approuve (BUY) ou je
- * refuse (NO). Chaque décision est une nouvelle ligne, jamais modifiée : la plus récente fait foi.
- */
-export async function castBuyVote(input: z.input<typeof buyVoteSchema>): Promise<ActionResult> {
-  try {
-    const actor = await guard();
-    const data = buyVoteSchema.parse(input);
-    const product = await prisma.product.findUnique({ where: { id: data.productId }, select: { id: true } });
-    if (!product) return { ok: false, error: "Lead introuvable" };
-    const vote = await prisma.buyVote.create({
-      data: { productId: data.productId, user: actor, vote: data.vote, quantity: data.quantity ?? null, note: data.note || null },
-    });
-    await prisma.changeLog.create({
-      data: { actor, entity: "Product", entityId: data.productId, action: "BUY_VOTE", after: json({ vote: data.vote, quantity: data.quantity ?? null, note: data.note || null, voteId: vote.id }) },
-    });
-    refresh();
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Décision non enregistrée" };
-  }
 }
 
 const namesSchema = z.object({ owner: z.string().trim().max(40), partner: z.string().trim().max(40) });

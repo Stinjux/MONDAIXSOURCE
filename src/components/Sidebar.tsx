@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BarChart3, BellRing, CalendarCheck, ClipboardCheck, ScanSearch, SlidersHorizontal, ChevronDown, ChevronsLeft, ChevronsRight, Copy, Handshake, History, KanbanSquare, LayoutDashboard, LogOut, Menu, PackageX, Radar, Receipt, Rows3, Rows4,
+  BarChart3, CalendarCheck, ClipboardCheck, ScanSearch, SlidersHorizontal, ChevronDown, ChevronsLeft, ChevronsRight, History, KanbanSquare, LayoutDashboard, LogOut, Menu, PackageX, Radar, Receipt, Rows3, Rows4,
   Search, Settings, ShoppingBag, ShoppingBasket, ShoppingCart, Store, Table2, Tag, X,
 } from "lucide-react";
 import { logout } from "@/app/(app)/actions";
@@ -13,7 +13,7 @@ import { useUser } from "./UserContext";
 import { ROLE_LABELS } from "@/lib/users";
 import { DEFAULT_UI, readUi, setUi, type UiPrefs } from "./uiPrefs";
 
-type Counts = { duplicates: number; review: number; backInStock: number; approvals: number; keepaAlerts: number; finderTodo: number };
+type Counts = { review: number; backInStock: number; finderTodo: number };
 type Item = { href: string; label: string; icon: typeof LayoutDashboard; count?: keyof Counts; partnerOnly?: boolean };
 
 export const NAV_SECTIONS: { key: string; title: string; items: Item[] }[] = [
@@ -24,7 +24,6 @@ export const NAV_SECTIONS: { key: string; title: string; items: Item[] }[] = [
       { href: "/", label: "Dashboard", icon: LayoutDashboard },
       { href: "/pipeline", label: "Pipeline", icon: KanbanSquare },
       { href: "/decisions", label: "Buy Decisions", icon: ShoppingCart },
-      { href: "/achats-a-deux", label: "Achats à deux", icon: Handshake, count: "approvals", partnerOnly: true },
       { href: "/purchased", label: "Panier potentiel", icon: ShoppingBasket },
       { href: "/weekly-review", label: "Weekly Review", icon: CalendarCheck, count: "review" },
     ],
@@ -33,7 +32,6 @@ export const NAV_SECTIONS: { key: string; title: string; items: Item[] }[] = [
     key: "keepa",
     title: "Keepa",
     items: [
-      { href: "/keepa-alert", label: "Keepa Alert", icon: BellRing, count: "keepaAlerts" },
       { href: "/keepa", label: "Journal Keepa", icon: Radar },
     ],
   },
@@ -55,7 +53,6 @@ export const NAV_SECTIONS: { key: string; title: string; items: Item[] }[] = [
       { href: "/suppliers", label: "Fournisseurs", icon: Store },
       { href: "/brands", label: "Marques", icon: Tag },
       { href: "/out-of-stock", label: "Out of Stock", icon: PackageX, count: "backInStock" },
-      { href: "/duplicates", label: "Duplicate Alerts", icon: Copy, count: "duplicates" },
     ],
   },
   {
@@ -115,7 +112,7 @@ const COLLAPSE_CSS = NAV_SECTIONS.map(
     `:root:not([data-nav-collapsed~="${key}"]) [data-nav-sum="${key}"]{display:none}`,
 ).join("");
 
-/** Lien actif : la page elle-même ou une de ses sous-pages (/keepa ne s'allume pas sur /keepa-alert). */
+/** Lien actif : la page elle-même ou une de ses sous-pages (/keepa ne s'allume pas sur /keepa-finder). */
 const ALL_HREFS = NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.href));
 const within = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 // Le lien le plus précis gagne (ex. /keepa-finder/decision n'active pas aussi /keepa-finder)

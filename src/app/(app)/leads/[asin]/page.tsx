@@ -7,10 +7,8 @@ import { ProductImage } from "@/components/ProductImage";
 import { freshness, freshnessText } from "@/lib/freshness";
 import { AddToCartButton, BackButton, LeadEditor } from "@/components/LeadActions";
 import { Badge, ByUser, Card, KeepaBadges, DuplicateBadges, EmptyState, PageHeader, PriceE, ReviewBadge, SourceBadges, StockBadge, Supplier, UserAvatar } from "@/components/ui";
-import { BuyVotePanel } from "@/components/BuyVotePanel";
 import { KeepaRefreshButton } from "@/components/KeepaButtons";
 import { keepaKey } from "@/lib/keepa";
-import { loadBuyStatuses } from "@/lib/buyQueries";
 import { getProfiles } from "@/lib/settings";
 import { actorKey } from "@/lib/users";
 import { ACTION_LABELS, describeChange } from "@/lib/changes";
@@ -31,12 +29,11 @@ export default async function LeadPage({ params }: { params: Promise<{ asin: str
   if (!p) notFound();
   const offerIds = p.offers.map((o) => o.id);
 
-  const [occurrences, snapshots, changes, purchases, buyStatuses, keepaHistory] = await Promise.all([
+  const [occurrences, snapshots, changes, purchases, keepaHistory] = await Promise.all([
     prisma.occurrence.findMany({ where: { productId: p.id }, orderBy: [{ source: "asc" }, { sheetRow: "asc" }], include: { offer: { select: { supplierName: true, supplierKey: true } } } }),
     prisma.priceSnapshot.findMany({ where: { offerId: { in: offerIds } }, orderBy: { capturedAt: "desc" }, take: 40, include: { offer: { select: { supplierName: true, supplierKey: true } } } }),
     prisma.changeLog.findMany({ where: { entityId: { in: [p.id, ...offerIds] } }, orderBy: { createdAt: "desc" }, take: 50 }),
     prisma.purchaseItem.findMany({ where: { asin: p.asin }, include: { purchase: true }, orderBy: { purchase: { createdAt: "desc" } } }),
-    loadBuyStatuses([p.id]),
     prisma.keepaSnapshot.findMany({ where: { productId: p.id }, orderBy: { capturedAt: "desc" }, take: 10 }),
   ]);
   const k = p.keepa;
@@ -135,8 +132,6 @@ export default async function LeadPage({ params }: { params: Promise<{ asin: str
             </ul>
           )}
         </Card>
-
-        <BuyVotePanel productId={p.id} status={buyStatuses.get(p.id) ?? null} />
 
         <Card title="Keepa · Amazon.ca" action={keepaKey() ? <KeepaRefreshButton asin={p.asin} /> : <span className="text-[11px] text-ink-3">KEEPA_API_KEY non configurée</span>}>
           {!k ? (

@@ -43,11 +43,17 @@ function offsetMs(date: Date): number {
 /** Convertit une heure locale du Québec en instant UTC (gère les changements d'heure). */
 export function zonedTimeToUtc(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): Date {
   const guess = Date.UTC(year, month - 1, day, hour, minute, second);
+  // Résultat gardé en mémoire (calcul pur, coûteux : deux formatages Intl), chaque date d'export revient à chaque affichage
+  const cached = zonedCache.get(guess);
+  if (cached !== undefined) return new Date(cached);
   let utc = guess - offsetMs(new Date(guess));
   const corrected = guess - offsetMs(new Date(utc));
   if (corrected !== utc) utc = corrected;
+  if (zonedCache.size >= 20_000) zonedCache.clear();
+  zonedCache.set(guess, utc);
   return new Date(utc);
 }
+const zonedCache = new Map<number, number>();
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -144,6 +150,10 @@ function validDate(y: number, m: number, d: number): boolean {
  * noms de mois FR/EN ("13 oct. 2026", "Oct 13, 2026") et numéros de série Sheets.
  * Une date sans heure est placée à midi. Retourne null si la date est invalide ou dans le futur.
  */
+const TIME = String.raw`(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]\.?m\.?)?)?`;
+const ISO_DATE = new RegExp(String.raw`^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})` + TIME + String.raw`(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$`, "i");
+const SLASH_DATE = new RegExp(String.raw`^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})` + TIME + "$", "i");
+
 export function parseSheetDate(input: string | undefined | null, opts: { order?: DateOrder; now?: Date } = {}): Date | null {
   const text = (input ?? "").trim();
   if (!text) return null;
@@ -162,16 +172,14 @@ export function parseSheetDate(input: string | undefined | null, opts: { order?:
       hh = (hh % 12) + (pm ? 12 : 0);
     }
   };
-  const TIME = String.raw`(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]\.?m\.?)?)?`;
-
-  if ((match = text.match(new RegExp(String.raw`^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})` + TIME + String.raw`(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$`, "i")))) {
+  if ((match = text.match(ISO_DATE))) {
     if (/(Z|[+-]\d{2}:?\d{2})$/.test(text) && /T/.test(text)) {
       const iso = new Date(text);
       return Number.isNaN(iso.getTime()) || iso.getTime() > now.getTime() + DAY_MS ? null : iso;
     }
     [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
     time(match[4], match[5], match[6], match[7]);
-  } else if ((match = text.match(new RegExp(String.raw`^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})` + TIME + "$", "i")))) {
+  } else if ((match = text.match(SLASH_DATE))) {
     const a = Number(match[1]), b = Number(match[2]);
     y = Number(match[3]) < 100 ? 2000 + Number(match[3]) : Number(match[3]);
     if (a > 12) [d, m] = [a, b];

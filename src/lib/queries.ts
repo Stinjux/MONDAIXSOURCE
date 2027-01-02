@@ -1,6 +1,7 @@
 // Chargement des données pour les pages (serveur uniquement).
 // Les objets retournés sont sérialisables (dates en ISO) pour être passés aux composants client.
 import "server-only";
+import type { KeepaSnapshot } from "@prisma/client";
 import { prisma } from "./prisma";
 import { config } from "./config";
 import { parseSheetDate, recentWeekKeys, weekBoundsFromKey, weekKey } from "./dates";
@@ -116,11 +117,11 @@ export type KeepaView = Omit<KeepaFacts, "title" | "asin"> & {
 
 /** Dernière mise à jour Keepa de chaque lead. */
 async function latestKeepa(productIds?: string[]): Promise<Map<string, KeepaView>> {
-  const rows = await prisma.keepaSnapshot.findMany({
-    where: productIds ? { productId: { in: productIds } } : undefined,
-    distinct: ["productId"],
-    orderBy: [{ productId: "asc" }, { capturedAt: "desc" }],
-  });
+  // Dernière analyse de chaque lead, choisie par la base (DISTINCT ON) : Prisma `distinct` lirait
+  // toutes les analyses pour trier en mémoire, et elles s'accumulent chaque jour
+  const rows = productIds
+    ? await prisma.$queryRaw<KeepaSnapshot[]>`SELECT DISTINCT ON ("productId") * FROM "KeepaSnapshot" WHERE "productId" = ANY(${productIds}) ORDER BY "productId", "capturedAt" DESC`
+    : await prisma.$queryRaw<KeepaSnapshot[]>`SELECT DISTINCT ON ("productId") * FROM "KeepaSnapshot" ORDER BY "productId", "capturedAt" DESC`;
   // Buy Box la plus haute des analyses des 14 jours précédant la dernière (lecture seule)
   const peaks = await prisma.$queryRaw<{ productId: string; peak: number | null }[]>`
     SELECT s."productId", MAX(s."buyBox") AS peak FROM "KeepaSnapshot" s
@@ -327,22 +328,16 @@ export async function lastSuccessfulSync() {
 }
 
 /** Compteurs affichés dans la navigation latérale. */
-export async function navCounts(now = new Date(), me: UserKey = "owner") {
+export async function navCounts(now = new Date(), _me: UserKey = "owner") {
   const current = weekKey(now);
-  const { buyActionCount } = await import("./buyQueries");
-  const { keepaAlertCount } = await import("./keepaAlertQueries");
-  const [duplicates, review, backInStock] = await Promise.all([
-    prisma.product.findMany({ where: { lastDuplicateAt: { not: null } }, select: { lastDuplicateAt: true, duplicateAckAt: true } }),
+  const { finderTodoCount } = await import("./finderQueries");
+  const [review, backInStock, finderTodo] = await Promise.all([
     prisma.product.count({ where: { countsTowardGoal: true, goalWeek: { lte: current }, reviewStatus: { in: ["TO_REVIEW", "IN_PROGRESS"] } } }),
     prisma.supplierOffer.findMany({ where: { stockStatus: "IN_STOCK", backInStockAt: { not: null } }, select: { backInStockAt: true, backInStockAckAt: true } }),
+    finderTodoCount().catch(() => 0),
   ]);
-  const { finderTodoCount } = await import("./finderQueries");
-  const [approvals, keepaAlerts, finderTodo] = await Promise.all([buyActionCount(me), keepaAlertCount(me).catch(() => 0), finderTodoCount().catch(() => 0)]);
   return {
-    approvals,
-    keepaAlerts,
     finderTodo,
-    duplicates: duplicates.filter((p) => duplicateAlertActive(p.lastDuplicateAt, p.duplicateAckAt)).length,
     review,
     backInStock: backInStock.filter((o) => duplicateAlertActive(o.backInStockAt, o.backInStockAckAt)).length,
   };

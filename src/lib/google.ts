@@ -1,4 +1,5 @@
-import { google } from "googleapis";
+// Module Sheets seul : le paquet googleapis complet coûtait ~100 Mo de mémoire au serveur
+import { auth as googleAuth, sheets as googleSheets } from "@googleapis/sheets";
 import { FINDER_SHEET_TAB } from "./finder";
 import { extractAsin, type SheetSource } from "./normalize";
 import { isWholesaleTab } from "./brands";
@@ -96,8 +97,8 @@ export function pickProductTab(samples: { tab: string; rows: string[][] }[]): st
 export async function readSheet(source: SheetName): Promise<string[][]> {
   const { id, range, idVar } = sheetConfig(source);
   if (!id) throw new Error(`${idVar} manquant dans les variables Railway`);
-  const auth = new google.auth.GoogleAuth({ credentials: credentials(), scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"] });
-  const api = google.sheets({ version: "v4", auth });
+  const auth = new googleAuth.GoogleAuth({ credentials: credentials(), scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"] });
+  const api = googleSheets({ version: "v4", auth });
   const read = async (r: string) => {
     const response = await api.spreadsheets.values.get({ spreadsheetId: id, range: r, valueRenderOption: "FORMATTED_VALUE" });
     return (response.data.values ?? []).map((row) => row.map((c) => (c == null ? "" : String(c))));
